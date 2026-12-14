@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quran_library/quran_library.dart';
 import '../../../../core/localization/app_strings.dart';
@@ -6,19 +7,23 @@ import '../../../../core/router/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_theme_extension.dart';
-import '../../../../core/theme/app_typography.dart';
+import '../../data/quran_fonts_service.dart';
+import '../../data/quran_pin_service.dart';
+import '../../data/quran_riwaya_service.dart';
+import 'qaloon_reader_screen.dart';
 import 'quran_audio_screen.dart';
+import '../widgets/quran_fonts_sheet.dart';
 
 enum _QuranIndexTab { surahs, juzs, hizbs }
 
-class QuranHubScreen extends StatefulWidget {
+class QuranHubScreen extends ConsumerStatefulWidget {
   const QuranHubScreen({super.key});
 
   @override
-  State<QuranHubScreen> createState() => _QuranHubScreenState();
+  ConsumerState<QuranHubScreen> createState() => _QuranHubScreenState();
 }
 
-class _QuranHubScreenState extends State<QuranHubScreen> {
+class _QuranHubScreenState extends ConsumerState<QuranHubScreen> {
   final _searchCtrl = TextEditingController();
   String _surahQuery = '';
   _QuranIndexTab _tab = _QuranIndexTab.surahs;
@@ -29,8 +34,17 @@ class _QuranHubScreenState extends State<QuranHubScreen> {
     super.dispose();
   }
 
-  Future<void> _openReader() async {
-    await context.push(AppRoutes.quranReader);
+  Future<void> _openReader({int? page}) async {
+    final riwaya = ref.read(quranRiwayaProvider);
+    if (riwaya == QuranRiwaya.qaloon) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => QaloonReaderScreen(initialPage: page),
+        ),
+      );
+    } else {
+      await context.push(AppRoutes.quranReader, extra: page);
+    }
     if (mounted) setState(() {});
   }
 
@@ -59,45 +73,14 @@ class _QuranHubScreenState extends State<QuranHubScreen> {
   }
 
   void _openFontsDialog(bool isDark) {
-    final bgColor = isDark ? AppColors.modernSurface : const Color(0xFFF7EFE0);
-    final accent = isDark ? AppColors.modernAccent : AppColors.classicPrimary;
-    showDialog<void>(
+    showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: bgColor,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Stack(
-          children: [
-            QuranLibrary.quranCtrl.fontsDownloadWidget(
-              ctx,
-              downloadFontsDialogStyle: DownloadFontsDialogStyle(
-                title: 'خطوط المصحف',
-                titleColor: isDark ? Colors.white : Colors.black,
-                notes:
-                    'لجعل مظهر المصحف مطابقاً لمصحف المدينة المنورة يمكنك تحميل الخطوط',
-                notesColor: isDark ? Colors.white70 : Colors.black87,
-                dividerColor: accent,
-                downloadButtonBackgroundColor: accent,
-                linearProgressColor: accent,
-                linearProgressBackgroundColor: accent.withValues(alpha: 0.2),
-                downloadingText: 'جارِ التحميل...',
-                backgroundColor: bgColor,
-              ),
-              languageCode: 'ar',
-              isDark: isDark,
-            ),
-            Positioned(
-              left: 8,
-              top: 8,
-              child: IconButton(
-                icon: const Icon(Icons.close),
-                color: isDark ? Colors.white70 : Colors.black54,
-                onPressed: () => Navigator.of(ctx).pop(),
-              ),
-            ),
-          ],
-        ),
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
+      builder: (_) => const QuranFontsSheet(),
     );
   }
 
@@ -134,6 +117,8 @@ class _QuranHubScreenState extends State<QuranHubScreen> {
     final isDark = theme.brightness == Brightness.dark;
     final ext = theme.extension<AppThemeExtension>()!;
     final accent = isDark ? AppColors.modernAccent : AppColors.classicPrimary;
+    final selectedUiFont = ref.watch(quranUiFontProvider);
+    final selectedRiwaya = ref.watch(quranRiwayaProvider);
 
     final ctrl = QuranLibrary.quranCtrl;
     final currentPage = QuranLibrary().currentPageNumber.clamp(1, 604);
@@ -142,6 +127,7 @@ class _QuranHubScreenState extends State<QuranHubScreen> {
 
     QuranLibrary().clearCache('usedBookmarks');
     final bookmarks = QuranLibrary().usedBookmarks;
+    final pinnedPage = ref.watch(quranPinnedPageProvider);
 
     final surahs = ctrl.surahs;
     final surahsMeta = ctrl.surahsList;
@@ -202,6 +188,63 @@ class _QuranHubScreenState extends State<QuranHubScreen> {
                                       .withValues(alpha: 0.62),
                                 ),
                               ),
+                              const SizedBox(height: 8),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: Container(
+                                  padding: const EdgeInsets.all(3),
+                                  decoration: BoxDecoration(
+                                    color: accent.withValues(
+                                        alpha: isDark ? 0.14 : 0.08),
+                                    borderRadius: BorderRadius.circular(22),
+                                    border: Border.all(
+                                      color: accent.withValues(alpha: 0.30),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    textDirection: TextDirection.rtl,
+                                    children: [
+                                      for (final r in QuranRiwaya.values)
+                                        GestureDetector(
+                                          onTap: () => ref
+                                              .read(
+                                                  quranRiwayaProvider.notifier)
+                                              .setRiwaya(r),
+                                          child: AnimatedContainer(
+                                            duration: const Duration(
+                                                milliseconds: 180),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: selectedRiwaya == r
+                                                  ? accent
+                                                  : Colors.transparent,
+                                              borderRadius:
+                                                  BorderRadius.circular(18),
+                                            ),
+                                            child: Text(
+                                              r.arabicTitle,
+                                              textDirection: TextDirection.rtl,
+                                              style: TextStyle(
+                                                color: selectedRiwaya == r
+                                                    ? (isDark
+                                                        ? AppColors
+                                                            .modernBackground
+                                                        : Colors.white)
+                                                    : accent,
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -231,10 +274,11 @@ class _QuranHubScreenState extends State<QuranHubScreen> {
                     // ── Continue Reading Hero Card ────────────────────
                     _ContinueReadingCard(
                       surahName: currentSurah,
+                      fontFamily: selectedUiFont,
                       pageNumber: currentPage,
                       progress: readingProgress,
                       isDark: isDark,
-                      onTap: _openReader,
+                      onTap: () => _openReader(page: currentPage),
                     ),
                     const SizedBox(height: AppSpacing.md),
 
@@ -247,7 +291,7 @@ class _QuranHubScreenState extends State<QuranHubScreen> {
                             icon: Icons.menu_book_rounded,
                             label: AppStrings.quranOpenMushaf,
                             accent: accent,
-                            onTap: _openReader,
+                            onTap: () => _openReader(page: currentPage),
                           ),
                         ),
                         const SizedBox(width: AppSpacing.sm),
@@ -275,8 +319,8 @@ class _QuranHubScreenState extends State<QuranHubScreen> {
               ),
             ),
 
-            // ── Bookmarks Strip (when any exist) ──────────────────────
-            if (bookmarks.isNotEmpty)
+            // ── Bookmarks & Pinned Ribbon Strip (when any exist) ───────
+            if (pinnedPage != null || bookmarks.isNotEmpty)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.sm),
@@ -296,30 +340,50 @@ class _QuranHubScreenState extends State<QuranHubScreen> {
                       const SizedBox(height: AppSpacing.xs),
                       SizedBox(
                         height: 46,
-                        child: ListView.separated(
+                        child: ListView(
                           scrollDirection: Axis.horizontal,
                           reverse: true,
                           padding: const EdgeInsets.symmetric(
                               horizontal: AppSpacing.md),
-                          itemCount: bookmarks.length,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(width: AppSpacing.sm),
-                          itemBuilder: (_, i) {
-                            final b = bookmarks[i];
-                            final color = Color(b.colorCode);
-                            return ActionChip(
-                              avatar: Icon(Icons.bookmark_rounded,
-                                  color: color, size: 18),
-                              label: Text(
-                                '${b.name} • آية ${b.ayahNumber} (ص ${b.page})',
-                                textDirection: TextDirection.rtl,
+                          children: [
+                            if (pinnedPage != null) ...[
+                              ActionChip(
+                                avatar: const Icon(
+                                  Icons.bookmark_rounded,
+                                  color: Color(0xFFD4A853),
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  'الفاصل المثبّت • ص $pinnedPage',
+                                  textDirection: TextDirection.rtl,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold),
+                                ),
+                                onPressed: () => _openReader(page: pinnedPage),
                               ),
-                              onPressed: () {
-                                QuranLibrary().jumpToBookmark(b);
-                                _openReader();
-                              },
-                            );
-                          },
+                              if (bookmarks.isNotEmpty)
+                                const SizedBox(width: AppSpacing.sm),
+                            ],
+                            for (var i = 0; i < bookmarks.length; i++) ...[
+                              ActionChip(
+                                avatar: Icon(
+                                  Icons.bookmark_rounded,
+                                  color: Color(bookmarks[i].colorCode),
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  '${bookmarks[i].name} • آية ${bookmarks[i].ayahNumber} (ص ${bookmarks[i].page})',
+                                  textDirection: TextDirection.rtl,
+                                ),
+                                onPressed: () {
+                                  QuranLibrary().jumpToBookmark(bookmarks[i]);
+                                  _openReader(page: bookmarks[i].page);
+                                },
+                              ),
+                              if (i < bookmarks.length - 1)
+                                const SizedBox(width: AppSpacing.sm),
+                            ],
+                          ],
                         ),
                       ),
                     ],
@@ -434,13 +498,14 @@ class _QuranHubScreenState extends State<QuranHubScreen> {
                     return _SurahTile(
                       surahNumber: surah.surahNumber,
                       arabicName: surah.arabicName,
+                      fontFamily: selectedUiFont,
                       ayahsCount: ayahsCount,
                       revelationType: revType,
                       startPage: startPage,
                       accent: accent,
                       onTap: () {
                         QuranLibrary().jumpToSurah(surah.surahNumber);
-                        _openReader();
+                        _openReader(page: startPage);
                       },
                       onInfoTap: () => QuranLibrary().getSurahInfoBottomSheet(
                         surahNumber: surah.surahNumber,
@@ -529,6 +594,7 @@ class _QuranHubScreenState extends State<QuranHubScreen> {
 class _ContinueReadingCard extends StatelessWidget {
   const _ContinueReadingCard({
     required this.surahName,
+    required this.fontFamily,
     required this.pageNumber,
     required this.progress,
     required this.isDark,
@@ -536,6 +602,7 @@ class _ContinueReadingCard extends StatelessWidget {
   });
 
   final String surahName;
+  final String fontFamily;
   final int pageNumber;
   final double progress;
   final bool isDark;
@@ -547,6 +614,9 @@ class _ContinueReadingCard extends StatelessWidget {
         ? const [Color(0xFF1F2421), Color(0xFF121513)]
         : const [Color(0xFF1A5C57), Color(0xFF0F3D3A)];
     const gold = Color(0xFFD4A853);
+    final hasStartedReading = pageNumber > 1;
+    final ctaLabel =
+        hasStartedReading ? AppStrings.quranContinueReading : 'اقرأ الآن';
 
     return Material(
       color: Colors.transparent,
@@ -582,39 +652,48 @@ class _ContinueReadingCard extends StatelessWidget {
                 textDirection: TextDirection.rtl,
                 children: [
                   Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: gold.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: gold.withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.auto_stories_rounded,
+                      color: gold,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Text(
+                    'المصحف الشريف',
+                    textDirection: TextDirection.rtl,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.85),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const Spacer(),
+                  Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: gold.withValues(alpha: 0.18),
+                      color: gold.withValues(alpha: 0.16),
                       borderRadius: BorderRadius.circular(20),
                     ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      textDirection: TextDirection.rtl,
-                      children: [
-                        Icon(Icons.auto_stories_rounded,
-                            color: gold, size: 15),
-                        SizedBox(width: 6),
-                        Text(
-                          AppStrings.quranContinueReading,
-                          style: TextStyle(
-                            color: gold,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    '${(progress * 100).round()}%',
-                    style: const TextStyle(
-                      color: gold,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
+                    child: Text(
+                      '${(progress * 100).round()}%',
+                      style: const TextStyle(
+                        color: gold,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12.5,
+                      ),
                     ),
                   ),
                 ],
@@ -634,8 +713,8 @@ class _ContinueReadingCard extends StatelessWidget {
                               : 'سورة $surahName',
                           textDirection: TextDirection.rtl,
                           textAlign: TextAlign.right,
-                          style: const TextStyle(
-                            fontFamily: AppTypography.arabicFont,
+                          style: TextStyle(
+                            fontFamily: fontFamily,
                             color: Colors.white,
                             fontSize: 24,
                             fontWeight: FontWeight.bold,
@@ -654,29 +733,30 @@ class _ContinueReadingCard extends StatelessWidget {
                       ],
                     ),
                   ),
+                  const SizedBox(width: AppSpacing.sm),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
-                      vertical: 8,
+                      vertical: 9,
                     ),
                     decoration: BoxDecoration(
                       color: gold,
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       textDirection: TextDirection.rtl,
                       children: [
                         Text(
-                          'اقرأ الآن',
-                          style: TextStyle(
+                          ctaLabel,
+                          style: const TextStyle(
                             color: Color(0xFF0F3D3A),
                             fontWeight: FontWeight.bold,
                             fontSize: 13,
                           ),
                         ),
-                        SizedBox(width: 4),
-                        Icon(Icons.arrow_back_rounded,
+                        const SizedBox(width: 4),
+                        const Icon(Icons.arrow_back_rounded,
                             color: Color(0xFF0F3D3A), size: 16),
                       ],
                     ),
@@ -758,6 +838,7 @@ class _SurahTile extends StatelessWidget {
   const _SurahTile({
     required this.surahNumber,
     required this.arabicName,
+    required this.fontFamily,
     required this.ayahsCount,
     required this.revelationType,
     required this.startPage,
@@ -769,6 +850,7 @@ class _SurahTile extends StatelessWidget {
 
   final int surahNumber;
   final String arabicName;
+  final String fontFamily;
   final int ayahsCount;
   final String revelationType;
   final int startPage;
@@ -862,7 +944,7 @@ class _SurahTile extends StatelessWidget {
                       textDirection: TextDirection.rtl,
                       textAlign: TextAlign.right,
                       style: theme.textTheme.titleMedium?.copyWith(
-                        fontFamily: AppTypography.arabicFont,
+                        fontFamily: fontFamily,
                         fontSize: 21,
                         fontWeight: FontWeight.bold,
                       ),

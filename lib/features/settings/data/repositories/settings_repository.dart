@@ -5,7 +5,7 @@ class SettingsRepository {
   static const _keyNotificationsEnabled = 'notificationsEnabled';
   static const _keyThemeVariant = 'themeVariant'; // 'classic' | 'modern'
 
-  static const List<int> frequencyOptions = [1, 5, 15, 20, 30, 40, 60, 90, 120];
+  static const List<int> frequencyOptions = [5, 15, 30];
 
   Future<int> getFrequencyMinutes() async {
     final prefs = await SharedPreferences.getInstance();

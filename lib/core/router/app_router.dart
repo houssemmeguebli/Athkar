@@ -8,6 +8,8 @@ import '../../features/settings/presentation/screens/settings_screen.dart';
 import '../../features/tasbih/presentation/screens/tasbih_screen.dart';
 import '../../features/quran/presentation/screens/quran_hub_screen.dart';
 import '../../features/quran/presentation/screens/quran_reader_screen.dart';
+import '../../features/hadith/presentation/screens/hadith_hub_screen.dart';
+import '../../features/salat/presentation/screens/salat_screen.dart';
 import '../../features/fullscreen_display/presentation/screens/fullscreen_dhikr_screen.dart';
 import '../../features/fullscreen_display/presentation/screens/fullscreen_dhikr_modern_screen.dart';
 import '../../features/dhikr_library/data/models/dhikr_item.dart';
@@ -18,6 +20,8 @@ class AppRoutes {
   static const home = '/';
   static const quran = '/quran';
   static const quranReader = '/quran/reader';
+  static const hadith = '/hadith';
+  static const salat = '/salat';
   static const tasbih = '/tasbih';
   static const categoryList = '/library/:category';
   static const customDhikr = '/custom';
@@ -39,6 +43,10 @@ final appRouter = GoRouter(
         GoRoute(
           path: AppRoutes.quran,
           builder: (_, __) => const QuranHubScreen(),
+        ),
+        GoRoute(
+          path: AppRoutes.hadith,
+          builder: (_, __) => const HadithHubScreen(),
         ),
         GoRoute(
           path: AppRoutes.tasbih,
@@ -71,7 +79,14 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: AppRoutes.quranReader,
-      builder: (_, __) => const QuranReaderScreen(),
+      builder: (_, state) {
+        final initialPage = state.extra as int?;
+        return QuranReaderScreen(initialPage: initialPage);
+      },
+    ),
+    GoRoute(
+      path: AppRoutes.salat,
+      builder: (_, __) => const SalatScreen(),
     ),
     GoRoute(
       path: AppRoutes.fullscreen,

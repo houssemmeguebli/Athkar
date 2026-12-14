@@ -22,14 +22,22 @@ class _AthkarAppState extends ConsumerState<AthkarApp>
 
     // Register handler so notification/overlay taps can navigate to fullscreen
     NotificationNavigator.register((item) {
-      appRouter.push(AppRoutes.fullscreen, extra: item);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        Future<void>.delayed(const Duration(milliseconds: 180), () {
+          if (!mounted) return;
+          appRouter.push(AppRoutes.fullscreen, extra: item);
+        });
+      });
     });
 
     OverlayService.initNavigationListener();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      OverlayService.checkInitialDhikr();
-      NotificationService().checkInitialNotificationAction();
+      Future<void>.delayed(const Duration(milliseconds: 250), () {
+        if (!mounted) return;
+        OverlayService.checkInitialDhikr();
+        NotificationService().checkInitialNotificationAction();
+      });
     });
   }
 

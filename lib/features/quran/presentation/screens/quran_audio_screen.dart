@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:get/get.dart';
 import 'package:quran_library/quran_library.dart';
 // ignore: implementation_imports
@@ -6,33 +7,52 @@ import 'package:quran_library/src/audio/audio.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_theme_extension.dart';
-import '../../../../core/theme/app_typography.dart';
+import '../../data/quran_fonts_service.dart';
+import '../../data/quran_global_audio.dart';
+import '../../data/quran_riwaya_service.dart';
 
-class QuranAudioScreen extends StatefulWidget {
+class QuranAudioScreen extends ConsumerStatefulWidget {
   const QuranAudioScreen({super.key, this.initialSurahNumber});
 
   final int? initialSurahNumber;
 
   @override
-  State<QuranAudioScreen> createState() => _QuranAudioScreenState();
+  ConsumerState<QuranAudioScreen> createState() => _QuranAudioScreenState();
 }
 
-class _QuranAudioScreenState extends State<QuranAudioScreen> {
+class _QuranAudioScreenState extends ConsumerState<QuranAudioScreen> {
   final _searchCtrl = TextEditingController();
   String _query = '';
   bool _downloadedOnly = false;
 
+  late QuranRiwaya _riwaya;
+  List<QaloonReciter> _qaloonReciters = QaloonMushafService.defaultReciters;
+  int _qaloonReciterIndex = 0;
+  int _qaloonSurahIndex = 0;
+
   AudioCtrl get _audioCtrl => AudioCtrl.instance;
   QuranCtrl get _quranCtrl => QuranLibrary.quranCtrl;
+  AudioPlayer get _qaloonPlayer => QuranGlobalAudio.instance.qaloonPlayer;
+  AudioPlayer get _activePlayer =>
+      _riwaya == QuranRiwaya.qaloon ? _qaloonPlayer : _audioCtrl.state.audioPlayer;
 
   @override
   void initState() {
     super.initState();
+    _riwaya = ref.read(quranRiwayaProvider);
     _audioCtrl.initializeSurahDownloadStatus();
+    _loadQaloonReciters();
     if (widget.initialSurahNumber != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _playSurahByIndex(widget.initialSurahNumber! - 1);
       });
+    }
+  }
+
+  Future<void> _loadQaloonReciters() async {
+    final list = await QaloonMushafService.instance.fetchQaloonReciters();
+    if (mounted && list.isNotEmpty) {
+      setState(() => _qaloonReciters = list);
     }
   }
 
@@ -42,14 +62,61 @@ class _QuranAudioScreenState extends State<QuranAudioScreen> {
     super.dispose();
   }
 
+  Future<void> _switchRiwaya(QuranRiwaya next) async {
+    if (_riwaya == next) return;
+    await QuranGlobalAudio.instance.stop();
+    setState(() {
+      _riwaya = next;
+      if (next == QuranRiwaya.qaloon) {
+        _downloadedOnly = false;
+      }
+    });
+    ref.read(quranRiwayaProvider.notifier).setRiwaya(next);
+  }
+
   Future<void> _playSurahByIndex(int index) async {
     if (index < 0 || index >= _quranCtrl.surahs.length) return;
+    if (_riwaya == QuranRiwaya.qaloon) {
+      setState(() => _qaloonSurahIndex = index);
+      final reciter = _qaloonReciters[_qaloonReciterIndex];
+      final surahNum = index + 1;
+      try {
+        await QuranGlobalAudio.instance.playQaloonSurah(
+          surahNum: surahNum,
+          surahName: _quranCtrl.surahs[index].arabicName,
+          reciter: reciter,
+        );
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'تعذر تشغيل السورة، يرجى التحقق من اتصال الإنترنت',
+                textDirection: TextDirection.rtl,
+              ),
+            ),
+          );
+        }
+      }
+      return;
+    }
+
     _audioCtrl.state.selectedSurahIndex.value = index;
     _audioCtrl.saveLastSurahListen();
     _audioCtrl.state.isPlaying.value = true;
     try {
+      await _qaloonPlayer.stop();
       await _audioCtrl.updateMediaItemAndPlay();
       await _audioCtrl.state.audioPlayer.play();
+      final rIdx = _audioCtrl.state.surahReaderIndex.value.clamp(
+        0,
+        ReadersConstants.surahReaderInfo.length - 1,
+      );
+      QuranGlobalAudio.instance.notifyHafsSurahStarted(
+        surahNum: index + 1,
+        surahName: _quranCtrl.surahs[index].arabicName,
+        reciterName: '${ReadersConstants.surahReaderInfo[rIdx]['name']}',
+      );
     } catch (_) {
       _audioCtrl.state.isPlaying.value = false;
       if (mounted) {
@@ -66,22 +133,29 @@ class _QuranAudioScreenState extends State<QuranAudioScreen> {
   }
 
   Future<void> _togglePlayPause() async {
-    final player = _audioCtrl.state.audioPlayer;
+    final player = _activePlayer;
     if (player.playing) {
-      _audioCtrl.state.isPlaying.value = false;
+      if (_riwaya == QuranRiwaya.hafs) {
+        _audioCtrl.state.isPlaying.value = false;
+      }
       await player.pause();
     } else {
       if (player.audioSource == null) {
-        await _playSurahByIndex(_audioCtrl.state.selectedSurahIndex.value);
+        final idx = _riwaya == QuranRiwaya.qaloon
+            ? _qaloonSurahIndex
+            : _audioCtrl.state.selectedSurahIndex.value;
+        await _playSurahByIndex(idx);
       } else {
-        _audioCtrl.state.isPlaying.value = true;
+        if (_riwaya == QuranRiwaya.hafs) {
+          _audioCtrl.state.isPlaying.value = true;
+        }
         await player.play();
       }
     }
   }
 
   Future<void> _seekBy(Duration delta) async {
-    final player = _audioCtrl.state.audioPlayer;
+    final player = _activePlayer;
     final duration = player.duration ?? Duration.zero;
     final next = player.position + delta;
     final clamped = next < Duration.zero
@@ -105,6 +179,167 @@ class _QuranAudioScreenState extends State<QuranAudioScreen> {
   }
 
   Future<void> _showReaderPicker() async {
+    if (_riwaya == QuranRiwaya.qaloon) {
+      await _showQaloonReaderPicker();
+      return;
+    }
+    await _showHafsReaderPicker();
+  }
+
+  Future<void> _showQaloonReaderPicker() async {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = isDark ? AppColors.modernAccent : AppColors.classicPrimary;
+    final searchCtrl = TextEditingController();
+    var filter = '';
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: theme.colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final matching = <int>[];
+          for (var i = 0; i < _qaloonReciters.length; i++) {
+            final name = _qaloonReciters[i].name;
+            if (filter.isEmpty || name.contains(filter)) {
+              matching.add(i);
+            }
+          }
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.65,
+            minChildSize: 0.4,
+            maxChildSize: 0.88,
+            builder: (_, scrollCtrl) => Column(
+              children: [
+                const SizedBox(height: 10),
+                Container(
+                  width: 44,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    AppSpacing.md,
+                    AppSpacing.md,
+                    AppSpacing.sm,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        textDirection: TextDirection.rtl,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'قرّاء رواية قالون عن نافع',
+                            textDirection: TextDirection.rtl,
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            '${_qaloonReciters.length} قارئاً',
+                            textDirection: TextDirection.rtl,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: accent,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      TextField(
+                        controller: searchCtrl,
+                        textDirection: TextDirection.rtl,
+                        textAlign: TextAlign.right,
+                        onChanged: (v) =>
+                            setSheetState(() => filter = v.trim()),
+                        decoration: InputDecoration(
+                          hintText: 'ابحث باسم القارئ...',
+                          hintTextDirection: TextDirection.rtl,
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          filled: true,
+                          fillColor: theme.scaffoldBackgroundColor,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.md,
+                            vertical: 10,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: ListView.separated(
+                    controller: scrollCtrl,
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      AppSpacing.xs,
+                      AppSpacing.md,
+                      AppSpacing.lg,
+                    ),
+                    itemCount: matching.length,
+                    separatorBuilder: (_, __) =>
+                        const SizedBox(height: AppSpacing.xs + 2),
+                    itemBuilder: (_, idx) {
+                      final rIdx = matching[idx];
+                      final reciter = _qaloonReciters[rIdx];
+                      final selected = rIdx == _qaloonReciterIndex;
+                      return ListTile(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: BorderSide(
+                            color: selected
+                                ? accent
+                                : theme.colorScheme.outline
+                                    .withValues(alpha: 0.14),
+                          ),
+                        ),
+                        tileColor: selected
+                            ? accent.withValues(alpha: isDark ? 0.18 : 0.10)
+                            : theme.scaffoldBackgroundColor,
+                        leading: Icon(
+                          selected
+                              ? Icons.check_circle_rounded
+                              : Icons.record_voice_over_rounded,
+                          color: selected ? accent : null,
+                        ),
+                        title: Text(
+                          reciter.name,
+                          textDirection: TextDirection.rtl,
+                        ),
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          setState(() => _qaloonReciterIndex = rIdx);
+                          _playSurahByIndex(_qaloonSurahIndex);
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    searchCtrl.dispose();
+  }
+
+  Future<void> _showHafsReaderPicker() async {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final accent = isDark ? AppColors.modernAccent : AppColors.classicPrimary;
@@ -350,6 +585,7 @@ class _QuranAudioScreenState extends State<QuranAudioScreen> {
     final isDark = theme.brightness == Brightness.dark;
     final ext = theme.extension<AppThemeExtension>()!;
     final accent = isDark ? AppColors.modernAccent : AppColors.classicPrimary;
+    final selectedUiFont = ref.watch(quranUiFontProvider);
     final surahs = _quranCtrl.surahs;
 
     return Scaffold(
@@ -375,8 +611,60 @@ class _QuranAudioScreenState extends State<QuranAudioScreen> {
                 AppSpacing.md,
                 AppSpacing.md,
               ),
-              child: Obx(() {
-                final selectedIdx = _audioCtrl.state.selectedSurahIndex.value
+              child: Column(
+                children: [
+                  // Riwaya Switcher (Hafs / Qaloon)
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    margin: const EdgeInsets.only(bottom: AppSpacing.sm + 2),
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: isDark ? 0.14 : 0.08),
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(
+                        color: accent.withValues(alpha: 0.28),
+                      ),
+                    ),
+                    child: Row(
+                      textDirection: TextDirection.rtl,
+                      children: [
+                        for (final r in QuranRiwaya.values)
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () => _switchRiwaya(r),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 180),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: _riwaya == r
+                                      ? accent
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                                child: Text(
+                                  r.arabicTitle,
+                                  textAlign: TextAlign.center,
+                                  textDirection: TextDirection.rtl,
+                                  style: TextStyle(
+                                    color: _riwaya == r
+                                        ? (isDark
+                                            ? AppColors.modernBackground
+                                            : Colors.white)
+                                        : accent,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Obx(() {
+                final selectedIdx = (_riwaya == QuranRiwaya.qaloon
+                        ? _qaloonSurahIndex
+                        : _audioCtrl.state.selectedSurahIndex.value)
                     .clamp(0, surahs.isEmpty ? 0 : surahs.length - 1);
                 final activeSurah =
                     surahs.isNotEmpty ? surahs[selectedIdx] : null;
@@ -385,12 +673,14 @@ class _QuranAudioScreenState extends State<QuranAudioScreen> {
                   0,
                   ReadersConstants.surahReaderInfo.length - 1,
                 );
-                final readerName =
-                    '${ReadersConstants.surahReaderInfo[readerIdx]['name']}';
-                final isDownloaded =
-                    _audioCtrl.state.surahDownloadStatus.value[surahNum] ??
-                        false;
-                final isDownloading = _audioCtrl.state.isDownloading.value;
+                final readerName = _riwaya == QuranRiwaya.qaloon
+                    ? _qaloonReciters[_qaloonReciterIndex].name
+                    : '${ReadersConstants.surahReaderInfo[readerIdx]['name']}';
+                final isDownloaded = _riwaya == QuranRiwaya.hafs &&
+                    (_audioCtrl.state.surahDownloadStatus.value[surahNum] ??
+                        false);
+                final isDownloading =
+                    _riwaya == QuranRiwaya.hafs && _audioCtrl.state.isDownloading.value;
                 final downloadProgress = _audioCtrl.state.progress.value;
 
                 final cardGradient = isDark
@@ -427,44 +717,53 @@ class _QuranAudioScreenState extends State<QuranAudioScreen> {
                         textDirection: TextDirection.rtl,
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          InkWell(
-                            onTap: _showReaderPicker,
-                            borderRadius: BorderRadius.circular(20),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 6,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: gold.withValues(alpha: 0.4),
+                          Flexible(
+                            child: InkWell(
+                              onTap: _showReaderPicker,
+                              borderRadius: BorderRadius.circular(20),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
                                 ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                textDirection: TextDirection.rtl,
-                                children: [
-                                  const Icon(Icons.record_voice_over_rounded,
-                                      size: 15, color: gold),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    readerName,
-                                    textDirection: TextDirection.rtl,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: gold.withValues(alpha: 0.4),
                                   ),
-                                  const SizedBox(width: 4),
-                                  const Icon(Icons.keyboard_arrow_down_rounded,
-                                      size: 18, color: gold),
-                                ],
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  textDirection: TextDirection.rtl,
+                                  children: [
+                                    const Icon(Icons.record_voice_over_rounded,
+                                        size: 15, color: gold),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        readerName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        textDirection: TextDirection.rtl,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    const Icon(
+                                        Icons.keyboard_arrow_down_rounded,
+                                        size: 18,
+                                        color: gold),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
+                          const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
@@ -499,8 +798,8 @@ class _QuranAudioScreenState extends State<QuranAudioScreen> {
                             : 'القرآن الكريم',
                         textDirection: TextDirection.rtl,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontFamily: AppTypography.arabicFont,
+                        style: TextStyle(
+                          fontFamily: selectedUiFont,
                           color: Colors.white,
                           fontSize: 28,
                           fontWeight: FontWeight.bold,
@@ -559,6 +858,76 @@ class _QuranAudioScreenState extends State<QuranAudioScreen> {
                               ],
                             ),
                           ],
+                        )
+                      else if (_riwaya == QuranRiwaya.qaloon)
+                        StreamBuilder<Duration?>(
+                          stream: _qaloonPlayer.durationStream,
+                          builder: (_, durSnap) {
+                            final dur = durSnap.data ?? Duration.zero;
+                            return StreamBuilder<Duration>(
+                              stream: _qaloonPlayer.positionStream,
+                              builder: (_, posSnap) {
+                                final pos = posSnap.data ?? Duration.zero;
+                                final maxMs = dur.inMilliseconds > 0
+                                    ? dur.inMilliseconds
+                                    : 1;
+                                final valMs = pos.inMilliseconds
+                                    .clamp(0, maxMs)
+                                    .toDouble();
+
+                                return Column(
+                                  children: [
+                                    SliderTheme(
+                                      data: SliderTheme.of(context).copyWith(
+                                        trackHeight: 4,
+                                        thumbShape:
+                                            const RoundSliderThumbShape(
+                                                enabledThumbRadius: 7),
+                                        activeTrackColor: gold,
+                                        inactiveTrackColor: Colors.white
+                                            .withValues(alpha: 0.2),
+                                        thumbColor: gold,
+                                        overlayColor:
+                                            gold.withValues(alpha: 0.2),
+                                      ),
+                                      child: Slider(
+                                        value: valMs,
+                                        max: maxMs.toDouble(),
+                                        onChanged: (v) => _qaloonPlayer.seek(
+                                            Duration(milliseconds: v.round())),
+                                      ),
+                                    ),
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 12),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text(
+                                            _formatTime(pos),
+                                            style: TextStyle(
+                                              color: Colors.white
+                                                  .withValues(alpha: 0.8),
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                          Text(
+                                            _formatTime(dur),
+                                            style: TextStyle(
+                                              color: Colors.white
+                                                  .withValues(alpha: 0.8),
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
+                            );
+                          },
                         )
                       else
                         StreamBuilder<PackagePositionData>(
@@ -627,7 +996,7 @@ class _QuranAudioScreenState extends State<QuranAudioScreen> {
 
                       // Transport Controls
                       StreamBuilder<PlayerState>(
-                        stream: _audioCtrl.state.audioPlayer.playerStateStream,
+                        stream: _activePlayer.playerStateStream,
                         builder: (_, snap) {
                           final pState = snap.data;
                           final playing = pState?.playing ?? false;
@@ -720,7 +1089,7 @@ class _QuranAudioScreenState extends State<QuranAudioScreen> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           StreamBuilder<LoopMode>(
-                            stream: _audioCtrl.state.audioPlayer.loopModeStream,
+                            stream: _activePlayer.loopModeStream,
                             builder: (_, snap) {
                               final looping = snap.data == LoopMode.one;
                               return _PlayerPillButton(
@@ -730,35 +1099,38 @@ class _QuranAudioScreenState extends State<QuranAudioScreen> {
                                 label: looping ? 'تكرار السورة مفعّل' : 'تكرار',
                                 gold: gold,
                                 isActive: looping,
-                                onTap: () => _audioCtrl.state.audioPlayer
-                                    .setLoopMode(
-                                        looping ? LoopMode.off : LoopMode.one),
+                                onTap: () => _activePlayer.setLoopMode(
+                                    looping ? LoopMode.off : LoopMode.one),
                               );
                             },
                           ),
-                          const SizedBox(width: AppSpacing.sm),
-                          _PlayerPillButton(
-                            icon: isDownloaded
-                                ? Icons.download_done_rounded
-                                : Icons.cloud_download_outlined,
-                            label: isDownloaded
-                                ? 'محمّلة'
-                                : 'تحميل للاستماع بدون نت',
-                            gold: gold,
-                            iconColor: isDownloaded
+                          if (_riwaya == QuranRiwaya.hafs) ...[
+                            const SizedBox(width: AppSpacing.sm),
+                            _PlayerPillButton(
+                              icon: isDownloaded
+                                  ? Icons.download_done_rounded
+                                  : Icons.cloud_download_outlined,
+                              label: isDownloaded
+                                  ? 'محمّلة'
+                                  : 'تحميل للاستماع بدون نت',
+                              gold: gold,
+                              iconColor: isDownloaded
                                 ? const Color(0xFF34D399)
                                 : gold,
                             onTap: isDownloaded || isDownloading
                                 ? null
                                 : () =>
                                     _audioCtrl.downloadSurah(surahNum: surahNum),
-                          ),
+                            ),
+                          ],
                         ],
                       ),
                     ],
                   ),
                 );
               }),
+                ],
+              ),
             ),
           ),
 
@@ -811,43 +1183,45 @@ class _QuranAudioScreenState extends State<QuranAudioScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: AppSpacing.sm),
-                  Row(
-                    textDirection: TextDirection.rtl,
-                    children: [
-                      ChoiceChip(
-                        label: const Text('كل السور (114)'),
-                        selected: !_downloadedOnly,
-                        selectedColor: accent,
-                        labelStyle: TextStyle(
-                          color: !_downloadedOnly
-                              ? (isDark
-                                  ? const Color(0xFF0A0B0D)
-                                  : Colors.white)
-                              : theme.colorScheme.onSurface,
-                          fontWeight: FontWeight.w600,
+                  if (_riwaya == QuranRiwaya.hafs) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Row(
+                      textDirection: TextDirection.rtl,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('كل السور (114)'),
+                          selected: !_downloadedOnly,
+                          selectedColor: accent,
+                          labelStyle: TextStyle(
+                            color: !_downloadedOnly
+                                ? (isDark
+                                    ? const Color(0xFF0A0B0D)
+                                    : Colors.white)
+                                : theme.colorScheme.onSurface,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          onSelected: (_) =>
+                              setState(() => _downloadedOnly = false),
                         ),
-                        onSelected: (_) =>
-                            setState(() => _downloadedOnly = false),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      ChoiceChip(
-                        label: const Text('المحمّلة فقط'),
-                        selected: _downloadedOnly,
-                        selectedColor: accent,
-                        labelStyle: TextStyle(
-                          color: _downloadedOnly
-                              ? (isDark
-                                  ? const Color(0xFF0A0B0D)
-                                  : Colors.white)
-                              : theme.colorScheme.onSurface,
-                          fontWeight: FontWeight.w600,
+                        const SizedBox(width: AppSpacing.sm),
+                        ChoiceChip(
+                          label: const Text('المحمّلة فقط'),
+                          selected: _downloadedOnly,
+                          selectedColor: accent,
+                          labelStyle: TextStyle(
+                            color: _downloadedOnly
+                                ? (isDark
+                                    ? const Color(0xFF0A0B0D)
+                                    : Colors.white)
+                                : theme.colorScheme.onSurface,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          onSelected: (_) =>
+                              setState(() => _downloadedOnly = true),
                         ),
-                        onSelected: (_) =>
-                            setState(() => _downloadedOnly = true),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -855,7 +1229,9 @@ class _QuranAudioScreenState extends State<QuranAudioScreen> {
 
           // ── Modern Surah Audio List ────────────────────────────────
           Obx(() {
-            final selectedIdx = _audioCtrl.state.selectedSurahIndex.value;
+            final selectedIdx = _riwaya == QuranRiwaya.qaloon
+                ? _qaloonSurahIndex
+                : _audioCtrl.state.selectedSurahIndex.value;
             final downloadMap = _audioCtrl.state.surahDownloadStatus.value;
 
             final visible = <int>[];
@@ -904,7 +1280,8 @@ class _QuranAudioScreenState extends State<QuranAudioScreen> {
                   final surah = surahs[i];
                   final surahNumber = i + 1;
                   final isSelected = i == selectedIdx;
-                  final isDownloaded = downloadMap[surahNumber] ?? false;
+                  final isDownloaded = _riwaya == QuranRiwaya.hafs &&
+                      (downloadMap[surahNumber] ?? false);
 
                   return Material(
                     color: Colors.transparent,
@@ -980,7 +1357,7 @@ class _QuranAudioScreenState extends State<QuranAudioScreen> {
                                     textAlign: TextAlign.right,
                                     style:
                                         theme.textTheme.titleMedium?.copyWith(
-                                      fontFamily: AppTypography.arabicFont,
+                                      fontFamily: selectedUiFont,
                                       fontSize: 20,
                                       fontWeight: FontWeight.bold,
                                       color: isSelected ? accent : null,

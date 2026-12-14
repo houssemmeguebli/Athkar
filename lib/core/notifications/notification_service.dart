@@ -149,12 +149,25 @@ class NotificationService {
 // without a BuildContext.
 class NotificationNavigator {
   static void Function(DhikrItem)? _handler;
+  static DhikrItem? _pendingItem;
 
   static void register(void Function(DhikrItem) handler) {
     _handler = handler;
+    final pending = _pendingItem;
+    if (pending != null) {
+      _pendingItem = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        handler(pending);
+      });
+    }
   }
 
   static void navigateTo(DhikrItem item) {
-    _handler?.call(item);
+    final handler = _handler;
+    if (handler != null) {
+      handler(item);
+    } else {
+      _pendingItem = item;
+    }
   }
 }

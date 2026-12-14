@@ -423,8 +423,8 @@ public final class DhikrOverlayManager {
                         if (moved && (Math.abs(totalDx) > dp(appContext, 70) || totalDy < -dp(appContext, 45))) {
                             dismissOverlayImmediate(wm);
                         } else if (!moved) {
-                            dismissOverlayImmediate(wm);
                             openDhikrInApp(appContext, dhikrId);
+                            mainHandler.postDelayed(() -> dismissOverlayImmediate(wm), 300L);
                         } else {
                             card.animate().translationX(0f).translationY(0f).alpha(1f).setDuration(150).start();
                         }
@@ -470,12 +470,34 @@ public final class DhikrOverlayManager {
     }
 
     private static void openDhikrInApp(Context appContext, String dhikrId) {
+        if (dhikrId != null && !dhikrId.isEmpty()) {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString("pending_open_dhikr_id", dhikrId)
+                .apply();
+        }
         Intent launch = new Intent(appContext, MainActivity.class);
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        launch.addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+        );
         if (dhikrId != null && !dhikrId.isEmpty()) {
             launch.putExtra("dhikrId", dhikrId);
         }
-        appContext.startActivity(launch);
+        try {
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                flags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+            PendingIntent.getActivity(appContext, 4202, launch, flags).send();
+        } catch (Exception e) {
+            try {
+                appContext.startActivity(launch);
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private static void dismissOverlayAnimated(final WindowManager wm) {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../../../features/quran/presentation/widgets/global_quran_mini_player.dart';
 import '../../localization/app_strings.dart';
 import '../../router/app_router.dart';
 import 'battery_optimization_prompt.dart';
@@ -12,9 +13,10 @@ class MainScaffold extends StatelessWidget {
   int _selectedIndex(BuildContext context) {
     final location = GoRouterState.of(context).uri.toString();
     if (location.startsWith(AppRoutes.quran)) return 1;
-    if (location.startsWith(AppRoutes.tasbih)) return 2;
-    if (location.startsWith(AppRoutes.customDhikr)) return 3;
-    if (location.startsWith(AppRoutes.settings)) return 4;
+    if (location.startsWith(AppRoutes.hadith)) return 2;
+    if (location.startsWith(AppRoutes.tasbih)) return 3;
+    if (location.startsWith(AppRoutes.customDhikr)) return 4;
+    if (location.startsWith(AppRoutes.settings)) return 5;
     return 0;
   }
 
@@ -22,7 +24,12 @@ class MainScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     final idx = _selectedIndex(context);
     return Scaffold(
-      body: BatteryOptimizationPrompt(child: child),
+      body: Column(
+        children: [
+          Expanded(child: BatteryOptimizationPrompt(child: child)),
+          const GlobalQuranMiniPlayer(),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: idx,
         onDestinationSelected: (i) {
@@ -32,10 +39,12 @@ class MainScaffold extends StatelessWidget {
             case 1:
               context.go(AppRoutes.quran);
             case 2:
-              context.go(AppRoutes.tasbih);
+              context.go(AppRoutes.hadith);
             case 3:
-              context.go(AppRoutes.customDhikr);
+              context.go(AppRoutes.tasbih);
             case 4:
+              context.go(AppRoutes.customDhikr);
+            case 5:
               context.go(AppRoutes.settings);
           }
         },
@@ -49,6 +58,11 @@ class MainScaffold extends StatelessWidget {
             icon: Icon(Icons.auto_stories_outlined),
             selectedIcon: Icon(Icons.auto_stories_rounded),
             label: AppStrings.navQuran,
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.format_quote_outlined),
+            selectedIcon: Icon(Icons.format_quote_rounded),
+            label: 'الأحاديث',
           ),
           NavigationDestination(
             icon: Icon(Icons.adjust_outlined),

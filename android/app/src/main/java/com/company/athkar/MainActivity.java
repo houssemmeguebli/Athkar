@@ -117,6 +117,12 @@ public class MainActivity extends AudioServiceActivity {
                 case "getInitialDhikrId": {
                     String id = pendingDhikrId;
                     pendingDhikrId = null;
+                    android.content.SharedPreferences overlayPrefs =
+                        getSharedPreferences("athkar_overlay_prefs", MODE_PRIVATE);
+                    if (id == null || id.isEmpty()) {
+                        id = overlayPrefs.getString("pending_open_dhikr_id", null);
+                    }
+                    overlayPrefs.edit().remove("pending_open_dhikr_id").apply();
                     result.success(id);
                     break;
                 }
