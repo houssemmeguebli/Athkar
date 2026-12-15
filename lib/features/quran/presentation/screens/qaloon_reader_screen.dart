@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:quran_library/quran_library.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 // ignore: implementation_imports
 import 'package:quran_library/src/audio/audio.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -12,6 +13,7 @@ import '../../data/quran_riwaya_service.dart';
 import '../widgets/quran_fahres_sheet.dart';
 import '../widgets/quran_fonts_sheet.dart';
 import '../widgets/quran_tafsir_sheet.dart';
+import '../widgets/quran_zoom_control.dart';
 
 enum _QaloonAyahPlayMode { singleStop, repeatAyah, autoNext }
 
@@ -60,12 +62,42 @@ class _QaloonReaderScreenState extends ConsumerState<QaloonReaderScreen> {
   StreamSubscription<PlayerState>? _playerSub;
   StreamSubscription<Duration>? _posSub;
 
+  static const _kTextScaleKey = 'qaloon_text_scale';
+  static const double _minTextScale = 0.8;
+  static const double _maxTextScale = 2.2;
+  static const double _textScaleStep = 0.15;
+  double _textScale = 1.0;
+  double _pinchBaseScale = 1.0;
+  bool _pinching = false;
+
+  Future<void> _loadTextScale() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getDouble(_kTextScaleKey);
+    if (saved != null && mounted) {
+      setState(() =>
+          _textScale = saved.clamp(_minTextScale, _maxTextScale).toDouble());
+    }
+  }
+
+  Future<void> _saveTextScale() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_kTextScaleKey, _textScale);
+  }
+
+  void _setTextScale(double value, {bool save = true}) {
+    final v = value.clamp(_minTextScale, _maxTextScale).toDouble();
+    if (v == _textScale) return;
+    setState(() => _textScale = v);
+    if (save) _saveTextScale();
+  }
+
   @override
   void initState() {
     super.initState();
     _displayPage = (widget.initialPage ?? 1).clamp(1, 604);
     _pageController = PageController(initialPage: _displayPage - 1);
     _initData();
+    _loadTextScale();
 
     _playerSub = _ayahPlayer.playerStateStream.listen((ps) {
       if (!mounted ||
@@ -199,8 +231,29 @@ class _QaloonReaderScreenState extends ConsumerState<QaloonReaderScreen> {
     }
   }
 
+  bool _showZoom = false;
+  Timer? _zoomHideTimer;
+
+  /// Shows the zoom buttons for a few seconds; each zoom tap keeps them open.
+  void _keepZoomOpen() {
+    _zoomHideTimer?.cancel();
+    _zoomHideTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _showZoom = false);
+    });
+  }
+
+  void _toggleZoom() {
+    setState(() => _showZoom = !_showZoom);
+    if (_showZoom) {
+      _keepZoomOpen();
+    } else {
+      _zoomHideTimer?.cancel();
+    }
+  }
+
   @override
   void dispose() {
+    _zoomHideTimer?.cancel();
     _playerSub?.cancel();
     _posSub?.cancel();
     _pageController.dispose();
@@ -892,21 +945,58 @@ class _QaloonReaderScreenState extends ConsumerState<QaloonReaderScreen> {
                         color: accent, size: 18),
                   ],
                 ),
-                Text(
-                  'صفحة $_displayPage من 604 • قالون عن نافع',
-                  textDirection: TextDirection.rtl,
-                  style: TextStyle(
-                    color: accent,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
+                // Shortcut back to the pinned page, shown when you are elsewhere
+                if (pinnedPage != null && pinnedPage != _displayPage)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: InkWell(
+                      onTap: () => _jumpToPage(pinnedPage),
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                              color: accent.withValues(alpha: 0.6)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          textDirection: TextDirection.rtl,
+                          children: [
+                            Icon(Icons.bookmark_rounded,
+                                size: 13, color: accent),
+                            const SizedBox(width: 4),
+                            Text(
+                              'الانتقال إلى العلامة',
+                              textDirection: TextDirection.rtl,
+                              style: TextStyle(
+                                color: accent,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                ),
               ],
             ),
           ),
         ),
         actions: [
           IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: 'حجم الخط',
+            onPressed: _toggleZoom,
+            icon: Icon(
+              _showZoom ? Icons.zoom_in_map_rounded : Icons.zoom_in_rounded,
+              color: _showZoom ? accent : null,
+            ),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
             tooltip: isCurrentPagePinned ? 'إزالة الفاصل' : 'تثبيت فاصل القراءة',
             onPressed: () {
               ref
@@ -921,24 +1011,51 @@ class _QaloonReaderScreenState extends ConsumerState<QaloonReaderScreen> {
             ),
           ),
           IconButton(
-            tooltip: 'الفهرس',
-            onPressed: _openFahres,
-            icon: const Icon(Icons.format_list_bulleted_rounded),
-          ),
-          IconButton(
-            tooltip: 'الخطوط',
-            onPressed: _openFontsSheet,
-            icon: Icon(Icons.text_fields_rounded, color: accent),
-          ),
-          IconButton(
-            tooltip: 'بحث',
-            onPressed: () => _openSearch(isDark),
-            icon: const Icon(Icons.search_rounded),
-          ),
-          IconButton(
+            visualDensity: VisualDensity.compact,
             tooltip: 'استماع',
             onPressed: _showReciterPicker,
             icon: const Icon(Icons.headphones_rounded),
+          ),
+          // Less used actions live in this menu so the bar fits on small phones
+          PopupMenuButton<String>(
+            tooltip: 'المزيد',
+            icon: const Icon(Icons.more_vert_rounded),
+            onSelected: (value) {
+              switch (value) {
+                case 'fahres':
+                  _openFahres();
+                case 'fonts':
+                  _openFontsSheet();
+                case 'search':
+                  _openSearch(isDark);
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'fahres',
+                child: ListTile(
+                  leading: Icon(Icons.format_list_bulleted_rounded),
+                  title: Text('الفهرس', textDirection: TextDirection.rtl),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              PopupMenuItem(
+                value: 'fonts',
+                child: ListTile(
+                  leading: Icon(Icons.text_fields_rounded),
+                  title: Text('الخطوط', textDirection: TextDirection.rtl),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              PopupMenuItem(
+                value: 'search',
+                child: ListTile(
+                  leading: Icon(Icons.search_rounded),
+                  title: Text('بحث', textDirection: TextDirection.rtl),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+            ],
           ),
         ],
         bottom: PreferredSize(
@@ -1014,16 +1131,35 @@ class _QaloonReaderScreenState extends ConsumerState<QaloonReaderScreen> {
               : Stack(
                   children: [
                     Padding(
+                      // Keep the text inside the frame: the frame sits 4px
+                      // from the edges and its corner medallions and
+                      // cartouches reach about 17px further in.
                       padding: EdgeInsets.fromLTRB(
-                        12,
-                        12,
-                        12,
-                        18 + MediaQuery.of(context).padding.bottom,
+                        14,
+                        22,
+                        14,
+                        24 + MediaQuery.of(context).padding.bottom,
                       ),
-                      child: Directionality(
+                      child: QuranPinchListener(
+                        onPinchStart: () => setState(() {
+                          _pinching = true;
+                          _pinchBaseScale = _textScale;
+                        }),
+                        onPinchUpdate: (ratio) => _setTextScale(
+                          _pinchBaseScale * ratio,
+                          save: false,
+                        ),
+                        onPinchEnd: () {
+                          setState(() => _pinching = false);
+                          _saveTextScale();
+                        },
+                        child: Directionality(
                         textDirection: TextDirection.rtl,
                         child: PageView.builder(
                           controller: _pageController,
+                          physics: _pinching
+                              ? const NeverScrollableScrollPhysics()
+                              : null,
                           itemCount: 604,
                           onPageChanged: (index) {
                             final next = (index + 1).clamp(1, 604);
@@ -1045,9 +1181,14 @@ class _QaloonReaderScreenState extends ConsumerState<QaloonReaderScreen> {
                               accent: accent,
                               surahNameFor: _surahName,
                               onAyahTap: (a) => _showAyahActionsSheet(a, isDark),
+                              textScale: _textScale,
+                              scrollPhysics: _pinching
+                                  ? const NeverScrollableScrollPhysics()
+                                  : null,
                             );
                           },
                         ),
+                      ),
                       ),
                     ),
 
@@ -1096,6 +1237,30 @@ class _QaloonReaderScreenState extends ConsumerState<QaloonReaderScreen> {
                                 ),
                               ),
                             ],
+                          ),
+                        ),
+                      ),
+
+                    // Zoom buttons, opened from the app bar, auto-hide
+                    if (_showZoom)
+                      Positioned(
+                        top: 10,
+                        left: 0,
+                        right: 0,
+                        child: Center(
+                          child: QuranZoomControl(
+                            accent: accent,
+                            surfaceColor: surfaceColor,
+                            canZoomIn: _textScale < _maxTextScale,
+                            canZoomOut: _textScale > _minTextScale,
+                            onZoomIn: () {
+                              _keepZoomOpen();
+                              _setTextScale(_textScale + _textScaleStep);
+                            },
+                            onZoomOut: () {
+                              _keepZoomOpen();
+                              _setTextScale(_textScale - _textScaleStep);
+                            },
                           ),
                         ),
                       ),
@@ -1334,8 +1499,12 @@ class _QaloonPageBody extends StatelessWidget {
     required this.accent,
     required this.surahNameFor,
     required this.onAyahTap,
+    this.textScale = 1.0,
+    this.scrollPhysics,
   });
 
+  final double textScale;
+  final ScrollPhysics? scrollPhysics;
   final int page;
   final List<QaloonAyah> ayahs;
   final int? selectedAyahId;
@@ -1345,6 +1514,84 @@ class _QaloonPageBody extends StatelessWidget {
   final Color accent;
   final String Function(int surahNum) surahNameFor;
   final void Function(QaloonAyah ayah) onAyahTap;
+
+  static const double _ayahFontSize = 22;
+  static const double _numberFontSize = 15;
+  static const double _basmalaFontSize = 20;
+  static const double _lineHeight = 2.0;
+
+  TextStyle _ayahStyle(double scale, {Color? background}) => TextStyle(
+        fontFamily: selectedUiFont,
+        color: textColor,
+        fontSize: _ayahFontSize * scale,
+        height: _lineHeight,
+        backgroundColor: background,
+      );
+
+  TextStyle _numberStyle(double scale) => TextStyle(
+        color: accent,
+        fontSize: _numberFontSize * scale,
+        fontWeight: FontWeight.bold,
+        height: _lineHeight,
+      );
+
+  /// Height the page content needs at [scale] for a text block [width] wide.
+  double _measure(
+    List<List<QaloonAyah>> segments,
+    double width,
+    double scale,
+    TextScaler textScaler,
+  ) {
+    var h = 8.0 + 20 + 10 + 8 + 20 + 24; // paddings, header row, page number
+    for (final seg in segments) {
+      if (seg.first.ayah == 1) {
+        h += 58; // surah banner with margins
+        if (seg.first.surah != 1 && seg.first.surah != 9) {
+          h += 6 + _basmalaFontSize * scale * 1.5;
+        }
+        h += 10;
+      }
+      final tp = TextPainter(
+        text: TextSpan(children: [
+          for (final ayah in seg) ...[
+            TextSpan(text: '${ayah.text} ', style: _ayahStyle(scale)),
+            TextSpan(text: '(${ayah.ayah}) ', style: _numberStyle(scale)),
+          ],
+        ]),
+        textAlign: TextAlign.justify,
+        textDirection: TextDirection.rtl,
+        textScaler: textScaler,
+      )..layout(maxWidth: width);
+      h += tp.height + 12;
+      tp.dispose();
+    }
+    return h;
+  }
+
+  /// Largest text scale (up to 1) at which the whole page fits on screen,
+  /// like a printed mushaf page.
+  double _fitScale(
+    List<List<QaloonAyah>> segments,
+    double width,
+    double height,
+    TextScaler textScaler,
+  ) {
+    if (!width.isFinite || !height.isFinite || width <= 0 || height <= 0) {
+      return 1.0;
+    }
+    if (_measure(segments, width, 1.0, textScaler) <= height) return 1.0;
+    var lo = 0.45;
+    var hi = 1.0;
+    for (var i = 0; i < 8; i++) {
+      final mid = (lo + hi) / 2;
+      if (_measure(segments, width, mid, textScaler) <= height) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1369,110 +1616,116 @@ class _QaloonPageBody extends StatelessWidget {
 
     final juz = ayahs.first.juz;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(
-        10,
-        8,
-        10,
-        96,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // At 100% the whole page fits on screen; zooming in past that
+        // makes the page scroll.
+        final fit = _fitScale(
+          segments,
+          constraints.maxWidth - 20,
+          constraints.maxHeight,
+          MediaQuery.textScalerOf(context),
+        );
+        final scale = fit * textScale;
+        final overflows = textScale > 1.0;
+
+        return SingleChildScrollView(
+          physics: scrollPhysics,
+          padding: EdgeInsets.fromLTRB(10, 8, 10, overflows ? 96 : 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                'الجزء $juz',
-                style: TextStyle(
-                  color: accent,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              Text(
-                surahNameFor(ayahs.first.surah),
-                style: TextStyle(
-                  fontFamily: selectedUiFont,
-                  color: accent,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          for (final seg in segments) ...[
-            if (seg.first.ayah == 1) ...[
-              _QaloonSurahBanner(
-                surahName: surahNameFor(seg.first.surah),
-                fontFamily: selectedUiFont,
-                isDark: isDark,
-              ),
-              if (seg.first.surah != 1 && seg.first.surah != 9) ...[
-                const SizedBox(height: 6),
-                Text(
-                  'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontFamily: selectedUiFont,
-                    color: isDark ? accent : AppColors.classicPrimary,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 10),
-            ],
-            Text.rich(
-              TextSpan(
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  for (final ayah in seg) ...[
-                    TextSpan(
-                      text: '${ayah.text} ',
-                      recognizer: TapGestureRecognizer()
-                        ..onTap = () => onAyahTap(ayah),
+                  Text(
+                    'الجزء $juz',
+                    style: TextStyle(
+                      color: accent,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    surahNameFor(ayahs.first.surah),
+                    style: TextStyle(
+                      fontFamily: selectedUiFont,
+                      color: accent,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              for (final seg in segments) ...[
+                if (seg.first.ayah == 1) ...[
+                  _QaloonSurahBanner(
+                    surahName: surahNameFor(seg.first.surah),
+                    fontFamily: selectedUiFont,
+                    isDark: isDark,
+                    textScale: textScale,
+                  ),
+                  if (seg.first.surah != 1 && seg.first.surah != 9) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
+                      textAlign: TextAlign.center,
                       style: TextStyle(
                         fontFamily: selectedUiFont,
-                        color: textColor,
-                        fontSize: 22,
-                        height: 2.0,
-                        backgroundColor: selectedAyahId == ayah.id
-                            ? accent.withValues(alpha: isDark ? 0.30 : 0.24)
-                            : null,
-                      ),
-                    ),
-                    TextSpan(
-                      text: '(${ayah.ayah}) ',
-                      recognizer: TapGestureRecognizer()
-                        ..onTap = () => onAyahTap(ayah),
-                      style: TextStyle(
-                        color: accent,
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
+                        color: isDark ? accent : AppColors.classicPrimary,
+                        fontSize: _basmalaFontSize * scale,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ],
+                  const SizedBox(height: 10),
                 ],
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      for (final ayah in seg) ...[
+                        TextSpan(
+                          text: '${ayah.text} ',
+                          recognizer: TapGestureRecognizer()
+                            ..onTap = () => onAyahTap(ayah),
+                          style: _ayahStyle(
+                            scale,
+                            background: selectedAyahId == ayah.id
+                                ? accent.withValues(
+                                    alpha: isDark ? 0.30 : 0.24)
+                                : null,
+                          ),
+                        ),
+                        TextSpan(
+                          text: '(${ayah.ayah}) ',
+                          recognizer: TapGestureRecognizer()
+                            ..onTap = () => onAyahTap(ayah),
+                          style: _numberStyle(scale),
+                        ),
+                      ],
+                    ],
+                  ),
+                  textAlign: TextAlign.justify,
+                  textDirection: TextDirection.rtl,
+                ),
+                const SizedBox(height: 12),
+              ],
+              const SizedBox(height: 8),
+              Center(
+                child: Text(
+                  '$page',
+                  style: TextStyle(
+                    color: accent,
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
               ),
-              textAlign: TextAlign.justify,
-              textDirection: TextDirection.rtl,
-            ),
-            const SizedBox(height: 12),
-          ],
-          const SizedBox(height: 8),
-          Center(
-            child: Text(
-              '$page',
-              style: TextStyle(
-                color: accent,
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -1482,8 +1735,10 @@ class _QaloonSurahBanner extends StatelessWidget {
     required this.surahName,
     required this.fontFamily,
     required this.isDark,
+    this.textScale = 1.0,
   });
 
+  final double textScale;
   final String surahName;
   final String fontFamily;
   final bool isDark;
@@ -1519,7 +1774,7 @@ class _QaloonSurahBanner extends StatelessWidget {
             style: TextStyle(
               fontFamily: fontFamily,
               color: slate,
-              fontSize: 18,
+              fontSize: 18 * textScale.clamp(1.0, 1.6).toDouble(),
               fontWeight: FontWeight.bold,
             ),
           ),

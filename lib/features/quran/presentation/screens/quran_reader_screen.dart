@@ -14,6 +14,7 @@ import '../../data/quran_pin_service.dart';
 import '../widgets/quran_fahres_sheet.dart';
 import '../widgets/quran_fonts_sheet.dart';
 import '../widgets/quran_tafsir_sheet.dart';
+import '../widgets/quran_zoom_control.dart';
 import 'quran_audio_screen.dart';
 
 enum _AyahPlayMode { singleStop, repeatAyah, autoNext }
@@ -55,6 +56,38 @@ class _QuranReaderScreenState extends ConsumerState<QuranReaderScreen> {
 
   AudioCtrl get _audioCtrl => AudioCtrl.instance;
   QuranCtrl get _quranCtrl => QuranLibrary.quranCtrl;
+
+  /// Zoom steps for quran_library's text scale. The library keeps the mushaf
+  /// page layout up to 1.3 and switches to a larger flowing text above it;
+  /// pinching on the page (built into the library) uses the same value.
+  static const List<double> _zoomSteps = [1.0, 1.4, 1.7, 2.0, 2.4, 2.8, 3.2];
+
+  double _pinchBaseScale = 1.0;
+
+  double get _scaleFactor => _quranCtrl.state.scaleFactor.value;
+
+  void _setScaleFactor(double value) {
+    _quranCtrl.state.scaleFactor.value = value;
+    _quranCtrl.state.baseScaleFactor.value = value;
+    _quranCtrl.update(['_pageViewBuild']);
+    if (mounted) setState(() {});
+  }
+
+  void _zoomIn() {
+    final next = _zoomSteps.firstWhere(
+      (s) => s > _scaleFactor + 0.01,
+      orElse: () => _zoomSteps.last,
+    );
+    _setScaleFactor(next);
+  }
+
+  void _zoomOut() {
+    final prev = _zoomSteps.lastWhere(
+      (s) => s < _scaleFactor - 0.01,
+      orElse: () => _zoomSteps.first,
+    );
+    _setScaleFactor(prev);
+  }
 
   @override
   void initState() {
@@ -131,8 +164,29 @@ class _QuranReaderScreenState extends ConsumerState<QuranReaderScreen> {
     });
   }
 
+  bool _showZoom = false;
+  Timer? _zoomHideTimer;
+
+  /// Shows the zoom buttons for a few seconds; each zoom tap keeps them open.
+  void _keepZoomOpen() {
+    _zoomHideTimer?.cancel();
+    _zoomHideTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _showZoom = false);
+    });
+  }
+
+  void _toggleZoom() {
+    setState(() => _showZoom = !_showZoom);
+    if (_showZoom) {
+      _keepZoomOpen();
+    } else {
+      _zoomHideTimer?.cancel();
+    }
+  }
+
   @override
   void dispose() {
+    _zoomHideTimer?.cancel();
     _playerSub?.cancel();
     _indexSub?.cancel();
     _ayahPlayer.dispose();
@@ -873,21 +927,58 @@ class _QuranReaderScreenState extends ConsumerState<QuranReaderScreen> {
                       color: accent, size: 18),
                 ],
               ),
-              Text(
-                'صفحة $_displayPage من 604 • حفص عن عاصم',
-                textDirection: TextDirection.rtl,
-                style: TextStyle(
-                  color: accent,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
+              // Shortcut back to the pinned page, shown when you are elsewhere
+              if (pinnedPage != null && pinnedPage != _displayPage)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: InkWell(
+                    onTap: () => _jumpToPage(pinnedPage, animate: true),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: accent.withValues(alpha: 0.6)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        textDirection: TextDirection.rtl,
+                        children: [
+                          Icon(Icons.bookmark_rounded,
+                              size: 13, color: accent),
+                          const SizedBox(width: 4),
+                          Text(
+                            'الانتقال إلى العلامة',
+                            textDirection: TextDirection.rtl,
+                            style: TextStyle(
+                              color: accent,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-              ),
             ],
           ),
         ),
       ),
       actions: [
         IconButton(
+          visualDensity: VisualDensity.compact,
+          tooltip: 'حجم الخط',
+          onPressed: _toggleZoom,
+          icon: Icon(
+            _showZoom ? Icons.zoom_in_map_rounded : Icons.zoom_in_rounded,
+            color: _showZoom ? accent : null,
+          ),
+        ),
+        IconButton(
+          visualDensity: VisualDensity.compact,
           tooltip: isCurrentPagePinned ? 'إزالة الفاصل' : 'تثبيت فاصل القراءة',
           onPressed: _togglePinCurrentPage,
           icon: Icon(
@@ -898,24 +989,51 @@ class _QuranReaderScreenState extends ConsumerState<QuranReaderScreen> {
           ),
         ),
         IconButton(
-          tooltip: 'الفهرس',
-          onPressed: _openFahres,
-          icon: const Icon(Icons.format_list_bulleted_rounded),
-        ),
-        IconButton(
-          tooltip: 'الخطوط',
-          onPressed: _openFontsSheet,
-          icon: Icon(Icons.text_fields_rounded, color: accent),
-        ),
-        IconButton(
-          tooltip: 'بحث',
-          onPressed: () => _openSearch(isDark),
-          icon: const Icon(Icons.search_rounded),
-        ),
-        IconButton(
+          visualDensity: VisualDensity.compact,
           tooltip: 'استماع',
           onPressed: _openAudio,
           icon: const Icon(Icons.headphones_rounded),
+        ),
+        // Less used actions live in this menu so the bar fits on small phones
+        PopupMenuButton<String>(
+          tooltip: 'المزيد',
+          icon: const Icon(Icons.more_vert_rounded),
+          onSelected: (value) {
+            switch (value) {
+              case 'fahres':
+                _openFahres();
+              case 'fonts':
+                _openFontsSheet();
+              case 'search':
+                _openSearch(isDark);
+            }
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(
+              value: 'fahres',
+              child: ListTile(
+                leading: Icon(Icons.format_list_bulleted_rounded),
+                title: Text('الفهرس', textDirection: TextDirection.rtl),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+            PopupMenuItem(
+              value: 'fonts',
+              child: ListTile(
+                leading: Icon(Icons.text_fields_rounded),
+                title: Text('الخطوط', textDirection: TextDirection.rtl),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+            PopupMenuItem(
+              value: 'search',
+              child: ListTile(
+                leading: Icon(Icons.search_rounded),
+                title: Text('بحث', textDirection: TextDirection.rtl),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+          ],
         ),
       ],
       bottom: PreferredSize(
@@ -937,7 +1055,23 @@ class _QuranReaderScreenState extends ConsumerState<QuranReaderScreen> {
       ),
       child: Stack(
         children: [
-          QuranLibraryScreen(
+          // Two-finger pinch to zoom. quran_library also has its own pinch;
+          // both write the same scale value, this one just doesn't depend on
+          // winning the gesture arena against page swipes.
+          QuranPinchListener(
+            onPinchStart: () => _pinchBaseScale = _scaleFactor,
+            onPinchUpdate: (ratio) {
+              final v = (_pinchBaseScale * ratio)
+                  .clamp(_zoomSteps.first, _zoomSteps.last)
+                  .toDouble();
+              _quranCtrl.state.scaleFactor.value = v;
+              _quranCtrl.update(['_pageViewBuild']);
+            },
+            onPinchEnd: () {
+              _quranCtrl.state.baseScaleFactor.value = _scaleFactor;
+              if (mounted) setState(() {});
+            },
+            child: QuranLibraryScreen(
             parentContext: context,
             appBar: customAppBar,
             useDefaultAppBar: false,
@@ -969,6 +1103,7 @@ class _QuranReaderScreenState extends ConsumerState<QuranReaderScreen> {
               }
               widget.onPageChanged?.call(pageIndex);
             },
+          ),
           ),
 
           // Islamic geometric Mushaf page border
@@ -1014,6 +1149,30 @@ class _QuranReaderScreenState extends ConsumerState<QuranReaderScreen> {
                       ),
                     ),
                   ],
+                ),
+              ),
+            ),
+
+          // Zoom buttons, opened from the app bar, auto-hide
+          if (_showZoom)
+            Positioned(
+              top: MediaQuery.of(context).padding.top + kToolbarHeight + 10,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: QuranZoomControl(
+                  accent: accent,
+                  surfaceColor: surfaceColor,
+                  canZoomIn: _scaleFactor < _zoomSteps.last - 0.01,
+                  canZoomOut: _scaleFactor > _zoomSteps.first + 0.01,
+                  onZoomIn: () {
+                    _keepZoomOpen();
+                    _zoomIn();
+                  },
+                  onZoomOut: () {
+                    _keepZoomOpen();
+                    _zoomOut();
+                  },
                 ),
               ),
             ),

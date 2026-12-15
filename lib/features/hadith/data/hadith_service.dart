@@ -116,26 +116,26 @@ class HadithItem {
     );
   }
 
-  /// Attempts to detect explicit grading keywords in the text when present,
-  /// otherwise returns null (caller falls back to book-level authenticity).
+  /// The grade when the book's own text states it explicitly (for example
+  /// Tirmidhi's "حديث حسن صحيح" or "متفق عليه" in Bulugh al-Maram), otherwise
+  /// null and the caller falls back to the book-level note. Only explicit
+  /// Arabic phrases count: English words such as "good" or the name
+  /// "al-Hasan" would give false grades.
   String? get detectedInlineGrade {
-    final lower = '$arabic $englishText'.toLowerCase();
-    if (arabic.contains('متفق عليه')) return 'متفق عليه (صحيح)';
-    if (RegExp(r'\b(sahih|authentic)\b').hasMatch(lower) ||
-        arabic.contains('حديث صحيح') ||
-        arabic.contains('إسناده صحيح')) {
+    final plain = arabic.replaceAll(RegExp(r'[\u064B-\u0652\u0670\u0640]'), '');
+    if (plain.contains('متفق عليه')) return 'متفق عليه (صحيح)';
+    if (plain.contains('حديث ضعيف') ||
+        plain.contains('إسناده ضعيف') ||
+        plain.contains('ضعيف جدا')) {
+      return 'ضعيف';
+    }
+    if (plain.contains('حديث صحيح') ||
+        plain.contains('حسن صحيح') ||
+        plain.contains('إسناده صحيح')) {
       return 'صحيح';
     }
-    if (RegExp(r'\b(hasan|good)\b').hasMatch(lower) ||
-        arabic.contains('حديث حسن') ||
-        arabic.contains('إسناده حسن')) {
+    if (plain.contains('حديث حسن') || plain.contains('إسناده حسن')) {
       return 'حسن';
-    }
-    if (RegExp(r'\b(da.?if|weak|munkar|mawdu)\b').hasMatch(lower) ||
-        arabic.contains('حديث ضعيف') ||
-        arabic.contains('إسناده ضعيف') ||
-        arabic.contains('ضعيف جدا')) {
-      return 'ضعيف';
     }
     return null;
   }

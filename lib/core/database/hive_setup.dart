@@ -6,6 +6,8 @@ class HiveBoxes {
   static const dhikr = 'dhikr';
   static const appMeta = 'app_meta';
   static const settings = 'settings';
+  static const hifz = 'hifz';
+  static const hadithLearn = 'hadith_learn';
 }
 
 class HiveMetaKeys {
@@ -22,5 +24,8 @@ Future<void> initHive() async {
     if (!Hive.isBoxOpen(HiveBoxes.dhikr)) Hive.openBox<DhikrItem>(HiveBoxes.dhikr),
     if (!Hive.isBoxOpen(HiveBoxes.appMeta)) Hive.openBox(HiveBoxes.appMeta),
     if (!Hive.isBoxOpen(HiveBoxes.settings)) Hive.openBox(HiveBoxes.settings),
+    if (!Hive.isBoxOpen(HiveBoxes.hifz)) Hive.openBox(HiveBoxes.hifz),
+    if (!Hive.isBoxOpen(HiveBoxes.hadithLearn))
+      Hive.openBox(HiveBoxes.hadithLearn),
   ]);
 }

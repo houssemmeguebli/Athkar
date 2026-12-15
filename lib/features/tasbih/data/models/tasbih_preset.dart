@@ -5,7 +5,9 @@ class TasbihPreset {
     required this.target,
     this.count = 0,
     this.cycles = 0,
+    this.total = 0,
     this.subtitle,
+    this.source,
     this.isCustom = false,
   });
 
@@ -14,7 +16,15 @@ class TasbihPreset {
   final int target; // 0 means open / unlimited
   final int count;
   final int cycles;
+
+  /// Lifetime number of times this dhikr was counted.
+  final int total;
+
+  /// Short virtue line shown under the phrase.
   final String? subtitle;
+
+  /// Hadith reference for [subtitle], e.g. "صحيح مسلم 2698".
+  final String? source;
   final bool isCustom;
 
   bool get hasTarget => target > 0;
@@ -28,7 +38,9 @@ class TasbihPreset {
     int? target,
     int? count,
     int? cycles,
+    int? total,
     String? subtitle,
+    String? source,
     bool? isCustom,
   }) {
     return TasbihPreset(
@@ -37,28 +49,34 @@ class TasbihPreset {
       target: target ?? this.target,
       count: count ?? this.count,
       cycles: cycles ?? this.cycles,
+      total: total ?? this.total,
       subtitle: subtitle ?? this.subtitle,
+      source: source ?? this.source,
       isCustom: isCustom ?? this.isCustom,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'phrase': phrase,
-        'target': target,
-        'count': count,
-        'cycles': cycles,
-        'subtitle': subtitle,
-        'isCustom': isCustom,
-      };
+    'id': id,
+    'phrase': phrase,
+    'target': target,
+    'count': count,
+    'cycles': cycles,
+    'total': total,
+    'subtitle': subtitle,
+    'source': source,
+    'isCustom': isCustom,
+  };
 
   factory TasbihPreset.fromJson(Map<String, dynamic> json) => TasbihPreset(
-        id: json['id'] as String,
-        phrase: json['phrase'] as String,
-        target: json['target'] as int? ?? 100,
-        count: json['count'] as int? ?? 0,
-        cycles: json['cycles'] as int? ?? 0,
-        subtitle: json['subtitle'] as String?,
-        isCustom: json['isCustom'] as bool? ?? false,
-      );
+    id: json['id'] as String,
+    phrase: json['phrase'] as String,
+    target: json['target'] as int? ?? 100,
+    count: json['count'] as int? ?? 0,
+    cycles: json['cycles'] as int? ?? 0,
+    total: json['total'] as int? ?? 0,
+    subtitle: json['subtitle'] as String?,
+    source: json['source'] as String?,
+    isCustom: json['isCustom'] as bool? ?? false,
+  );
 }

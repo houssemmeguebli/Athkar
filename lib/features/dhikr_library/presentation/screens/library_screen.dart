@@ -9,6 +9,11 @@ import '../providers/dhikr_providers.dart';
 import '../utils/dhikr_category_meta.dart';
 import '../widgets/dhikr_item_card.dart';
 import '../widgets/featured_period_card.dart';
+import '../widgets/home/daily_dhikr_card.dart';
+import '../widgets/home/home_header.dart';
+import '../widgets/home/next_prayer_card.dart';
+import '../widgets/home/quick_access_row.dart';
+import '../widgets/home/tasbih_circle_card.dart';
 
 class LibraryScreen extends ConsumerStatefulWidget {
   const LibraryScreen({super.key});
@@ -31,6 +36,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     context.push('/library/$categoryId', extra: title);
   }
 
+  void _clearSearch() {
+    _searchCtrl.clear();
+    FocusScope.of(context).unfocus();
+    setState(() => _query = '');
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -40,9 +51,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final repo = ref.read(dhikrRepositoryProvider);
 
     final sortedCategories = DhikrCategoryMeta.sortCategories(rawCategories);
-    final gridCategories = sortedCategories
-        .where((c) => c != 'morning' && c != 'evening')
-        .toList();
+    final gridCategories =
+        sortedCategories
+            .where((c) => c != 'morning' && c != 'evening')
+            .toList();
 
     final morningCount = ref.watch(categoryItemsProvider('morning')).length;
     final eveningCount = ref.watch(categoryItemsProvider('evening')).length;
@@ -51,329 +63,293 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final searchResults =
         isSearching ? DhikrFilter.search(allItems, _query) : const [];
 
-    final hour = DateTime.now().hour;
-    final isDaytime = hour >= 5 && hour < 17;
+    final now = DateTime.now();
+    final isDaytime = now.hour >= 5 && now.hour < 17;
+    final dailyDhikr = DailyDhikrCard.pickFor(allItems, now);
 
-    return Scaffold(
-      body: SafeArea(
-        child: CustomScrollView(
-          slivers: [
-            // ── Pro Greeting Header ─────────────────────────────────
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  AppSpacing.md,
-                  AppSpacing.md,
-                  AppSpacing.sm,
+    Widget featuredCard(PeriodTheme period) {
+      final id = period == PeriodTheme.morning ? 'morning' : 'evening';
+      final meta = DhikrCategoryMeta.of(id);
+      return FeaturedPeriodCard(
+        period: period,
+        title: meta.label,
+        subtitle: meta.subtitle,
+        count: period == PeriodTheme.morning ? morningCount : eveningCount,
+        isActive: (period == PeriodTheme.morning) == isDaytime,
+        onTap: () => _openCategory(id, meta.label),
+      );
+    }
+
+    // The period that matches the time of day comes first.
+    final featuredOrder =
+        isDaytime
+            ? const [PeriodTheme.morning, PeriodTheme.evening]
+            : const [PeriodTheme.evening, PeriodTheme.morning];
+
+    const hPad = EdgeInsets.symmetric(horizontal: AppSpacing.md);
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        body: SafeArea(
+          child: CustomScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            slivers: [
+              // ── Greeting header ───────────────────────────────────
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    AppSpacing.md,
+                    AppSpacing.md,
+                    AppSpacing.md,
+                  ),
+                  child: HomeHeader(isDaytime: isDaytime),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      textDirection: TextDirection.rtl,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: (isDaytime
-                                    ? const Color(0xFFF59E0B)
-                                    : const Color(0xFF818CF8))
-                                .withValues(alpha: isDark ? 0.18 : 0.14),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            textDirection: TextDirection.rtl,
-                            children: [
-                              Icon(
-                                isDaytime
-                                    ? Icons.wb_sunny_rounded
-                                    : Icons.nights_stay_rounded,
-                                size: 15,
-                                color: isDaytime
-                                    ? const Color(0xFFD97706)
-                                    : const Color(0xFF6366F1),
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                isDaytime ? 'أذكار النهار' : 'أذكار المساء',
-                                textDirection: TextDirection.rtl,
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                  color: isDaytime
-                                      ? (isDark
-                                          ? const Color(0xFFFCD34D)
-                                          : const Color(0xFFB45309))
-                                      : (isDark
-                                          ? const Color(0xFFC7D2FE)
-                                          : const Color(0xFF4338CA)),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        InkWell(
-                          onTap: () => context.push('/salat'),
-                          borderRadius: BorderRadius.circular(20),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.primary
-                                  .withValues(alpha: isDark ? 0.18 : 0.12),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: theme.colorScheme.primary
-                                    .withValues(alpha: 0.35),
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              textDirection: TextDirection.rtl,
-                              children: [
-                                Icon(
-                                  Icons.mosque_rounded,
-                                  size: 15,
-                                  color: theme.colorScheme.primary,
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  'مواقيت الصلاة',
-                                  textDirection: TextDirection.rtl,
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    fontWeight: FontWeight.bold,
-                                    color: theme.colorScheme.primary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Text(
-                      AppStrings.libraryTitle,
-                      textDirection: TextDirection.rtl,
-                      style: theme.textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      AppStrings.librarySubtitle,
-                      textDirection: TextDirection.rtl,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color:
-                            theme.colorScheme.onSurface.withValues(alpha: 0.65),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
+              ),
 
-                    // ── Search Bar ────────────────────────────────────
-                    TextField(
-                      controller: _searchCtrl,
-                      textDirection: TextDirection.rtl,
-                      textAlign: TextAlign.right,
-                      onChanged: (val) => setState(() => _query = val),
-                      decoration: InputDecoration(
-                        hintText: AppStrings.librarySearchHint,
-                        hintTextDirection: TextDirection.rtl,
-                        prefixIcon: const Icon(Icons.search_rounded),
-                        suffixIcon: isSearching
-                            ? IconButton(
+              // ── Search bar ────────────────────────────────────────
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: hPad,
+                  child: TextField(
+                    controller: _searchCtrl,
+                    onChanged: (val) => setState(() => _query = val),
+                    textInputAction: TextInputAction.search,
+                    decoration: InputDecoration(
+                      hintText: AppStrings.librarySearchHint,
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      suffixIcon:
+                          isSearching
+                              ? IconButton(
                                 icon: const Icon(Icons.close_rounded),
-                                onPressed: () {
-                                  _searchCtrl.clear();
-                                  setState(() => _query = '');
-                                },
+                                onPressed: _clearSearch,
                               )
-                            : null,
-                        filled: true,
-                        fillColor: theme.colorScheme.surface,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.md,
-                          vertical: 12,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide(
-                            color: theme.colorScheme.outline
-                                .withValues(alpha: 0.25),
-                          ),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide(
-                            color: theme.colorScheme.outline
-                                .withValues(alpha: 0.2),
+                              : null,
+                      filled: true,
+                      fillColor: theme.colorScheme.surface,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                        vertical: 14,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        borderSide: BorderSide(
+                          color: theme.colorScheme.outline.withValues(
+                            alpha: 0.25,
                           ),
                         ),
                       ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        borderSide: BorderSide(
+                          color: theme.colorScheme.outline.withValues(
+                            alpha: 0.2,
+                          ),
+                        ),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        borderSide: BorderSide(
+                          color: theme.colorScheme.primary,
+                          width: 1.4,
+                        ),
+                      ),
                     ),
-                  ],
+                  ),
                 ),
               ),
-            ),
 
-            if (isSearching) ...[
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md,
-                    vertical: AppSpacing.sm,
-                  ),
-                  child: Text(
-                    '${AppStrings.librarySearchResultsTitle} (${searchResults.length})',
-                    textDirection: TextDirection.rtl,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
+              if (isSearching) ...[
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      AppSpacing.lg,
+                      AppSpacing.md,
+                      AppSpacing.sm,
+                    ),
+                    child: HomeSectionTitle(
+                      title: AppStrings.librarySearchResultsTitle,
+                      trailing: '${searchResults.length}',
                     ),
                   ),
                 ),
-              ),
-              if (searchResults.isEmpty)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Center(
-                    child: Text(
-                      AppStrings.libraryNoSearchResults,
-                      textDirection: TextDirection.rtl,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurface
-                            .withValues(alpha: 0.55),
-                      ),
-                    ),
-                  ),
-                )
-              else
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.md,
-                    0,
-                    AppSpacing.md,
-                    AppSpacing.xl,
-                  ),
-                  sliver: SliverList.separated(
-                    itemCount: searchResults.length,
-                    separatorBuilder: (_, __) =>
-                        const SizedBox(height: AppSpacing.sm),
-                    itemBuilder: (_, i) => DhikrItemCard(
-                      item: searchResults[i],
-                      repo: repo,
-                      index: i + 1,
-                    ),
-                  ),
-                ),
-            ] else if (sortedCategories.isEmpty) ...[
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(
-                  child: Text(
-                    AppStrings.libraryEmpty,
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                ),
-              ),
-            ] else ...[
-              // ── Featured Morning & Evening Hero Cards ───────────────
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.md,
-                    AppSpacing.sm,
-                    AppSpacing.md,
-                    AppSpacing.sm,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        AppStrings.libraryFeaturedTitle,
-                        textDirection: TextDirection.rtl,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      Row(
-                        textDirection: TextDirection.rtl,
+                if (searchResults.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Expanded(
-                            child: FeaturedPeriodCard(
-                              period: PeriodTheme.morning,
-                              title: DhikrCategoryMeta.of('morning').label,
-                              subtitle:
-                                  DhikrCategoryMeta.of('morning').subtitle,
-                              count: morningCount,
-                              onTap: () => _openCategory(
-                                'morning',
-                                DhikrCategoryMeta.of('morning').label,
-                              ),
+                          Icon(
+                            Icons.search_off_rounded,
+                            size: 48,
+                            color: theme.colorScheme.onSurface.withValues(
+                              alpha: 0.3,
                             ),
                           ),
-                          const SizedBox(width: AppSpacing.md),
-                          Expanded(
-                            child: FeaturedPeriodCard(
-                              period: PeriodTheme.evening,
-                              title: DhikrCategoryMeta.of('evening').label,
-                              subtitle:
-                                  DhikrCategoryMeta.of('evening').subtitle,
-                              count: eveningCount,
-                              onTap: () => _openCategory(
-                                'evening',
-                                DhikrCategoryMeta.of('evening').label,
+                          const SizedBox(height: AppSpacing.sm),
+                          Text(
+                            AppStrings.libraryNoSearchResults,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.onSurface.withValues(
+                                alpha: 0.55,
                               ),
                             ),
                           ),
                         ],
                       ),
-                    ],
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      0,
+                      AppSpacing.md,
+                      AppSpacing.xl,
+                    ),
+                    sliver: SliverList.separated(
+                      itemCount: searchResults.length,
+                      separatorBuilder:
+                          (_, __) => const SizedBox(height: AppSpacing.sm),
+                      itemBuilder:
+                          (_, i) => DhikrItemCard(
+                            item: searchResults[i],
+                            repo: repo,
+                            index: i + 1,
+                          ),
+                    ),
                   ),
-                ),
-              ),
-
-              // ── Other Sections Grid ─────────────────────────────────
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.md,
-                    AppSpacing.md,
-                    AppSpacing.md,
-                    AppSpacing.sm,
-                  ),
-                  child: Text(
-                    AppStrings.librarySectionsTitle,
-                    textDirection: TextDirection.rtl,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
+              ] else if (sortedCategories.isEmpty) ...[
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(
+                    child: Text(
+                      AppStrings.libraryEmpty,
+                      style: theme.textTheme.bodyMedium,
                     ),
                   ),
                 ),
-              ),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  0,
-                  AppSpacing.md,
-                  AppSpacing.xl,
-                ),
-                sliver: SliverGrid(
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    crossAxisSpacing: AppSpacing.md,
-                    mainAxisSpacing: AppSpacing.md,
-                    childAspectRatio: 1.12,
+              ] else ...[
+                // ── Next prayer ─────────────────────────────────────
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      AppSpacing.lg,
+                      AppSpacing.md,
+                      0,
+                    ),
+                    child: NextPrayerCard(),
                   ),
-                  delegate: SliverChildBuilderDelegate(
-                    (context, i) {
+                ),
+
+                // ── Quick access ────────────────────────────────────
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      AppSpacing.lg,
+                      AppSpacing.md,
+                      0,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: const [
+                        HomeSectionTitle(
+                          title: AppStrings.homeQuickAccessTitle,
+                        ),
+                        SizedBox(height: AppSpacing.sm + 4),
+                        QuickAccessRow(),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // ── Tasbih circle ───────────────────────────────────
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      AppSpacing.lg,
+                      AppSpacing.md,
+                      0,
+                    ),
+                    child: TasbihCircleCard(),
+                  ),
+                ),
+
+                // ── Featured morning & evening ──────────────────────
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      AppSpacing.lg,
+                      AppSpacing.md,
+                      0,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const HomeSectionTitle(
+                          title: AppStrings.libraryFeaturedTitle,
+                        ),
+                        const SizedBox(height: AppSpacing.sm + 4),
+                        Row(
+                          children: [
+                            Expanded(child: featuredCard(featuredOrder[0])),
+                            const SizedBox(width: AppSpacing.md),
+                            Expanded(child: featuredCard(featuredOrder[1])),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // ── Dhikr of the day ────────────────────────────────
+                if (dailyDhikr != null)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.md,
+                        AppSpacing.lg,
+                        AppSpacing.md,
+                        0,
+                      ),
+                      child: DailyDhikrCard(item: dailyDhikr),
+                    ),
+                  ),
+
+                // ── Library sections grid ───────────────────────────
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      AppSpacing.lg,
+                      AppSpacing.md,
+                      AppSpacing.sm + 4,
+                    ),
+                    child: HomeSectionTitle(
+                      title: AppStrings.librarySectionsTitle,
+                      trailing:
+                          '${gridCategories.length} ${AppStrings.homeSectionsCount}',
+                    ),
+                  ),
+                ),
+                SliverPadding(
+                  padding: hPad,
+                  sliver: SliverGrid(
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          crossAxisSpacing: AppSpacing.md,
+                          mainAxisSpacing: AppSpacing.md,
+                          childAspectRatio: 1.12,
+                        ),
+                    delegate: SliverChildBuilderDelegate((context, i) {
                       final cat = gridCategories[i];
                       final meta = DhikrCategoryMeta.of(cat);
                       final count =
@@ -384,18 +360,29 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                         count: count,
                         icon: meta.icon,
                         accentColor: meta.accent,
-                        gradientColors: isDark
-                            ? meta.gradientDark
-                            : meta.gradientLight,
+                        gradientColors:
+                            isDark ? meta.gradientDark : meta.gradientLight,
                         onTap: () => _openCategory(cat, meta.label),
                       );
-                    },
-                    childCount: gridCategories.length,
+                    }, childCount: gridCategories.length),
                   ),
                 ),
-              ),
+
+                // ── Closing verse ───────────────────────────────────
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      AppSpacing.md,
+                      AppSpacing.lg,
+                      AppSpacing.md,
+                      AppSpacing.xl,
+                    ),
+                    child: HomeVerseCard(),
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

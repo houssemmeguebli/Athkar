@@ -7,6 +7,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:quran_library/quran_library.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'qaloon_ayah_numbering.dart';
+
 enum QuranRiwaya {
   hafs(
     id: 'hafs',
@@ -516,18 +518,9 @@ class QaloonMushafService {
           }
         }
         if (rawList.isNotEmpty) {
-          final hasZero = rawList.any((t) => t.ayah == 0);
-          final list = hasZero
-              ? rawList
-                  .map((t) => QaloonAyahTiming(
-                        ayah: t.ayah + 1,
-                        startMs: t.startMs,
-                        endMs: t.endMs,
-                      ))
-                  .toList()
-              : rawList;
+          final list = _toAppNumbering(surah, rawList);
           debugPrint(
-            'Qaloon timings surah=$surah read=$moshafId rawCount=${rawList.length} first3=${rawList.take(3).map((e) => '${e.ayah}:${e.startMs}-${e.endMs}').toList()} shifted=$hasZero',
+            'Qaloon timings surah=$surah read=$moshafId rawCount=${rawList.length} mapped=${list.length} hafsNumbered=$_isHafsNumbered',
           );
           if (list.isNotEmpty) {
             _timingCache[key] = list;
@@ -539,5 +532,55 @@ class QaloonMushafService {
       // Timing not available for this moshaf/surah
     }
     return const [];
+  }
+
+  /// True when the loaded Qaloon text uses Hafs (Kufi) ayah numbering, as the
+  /// fawazahmed0 edition does (6236 ayahs). KFGQPC files use Qaloon's own
+  /// numbering (6214 ayahs).
+  bool get _isHafsNumbered =>
+      allAyahs.length != QaloonAyahNumbering.totalQaloonAyahs;
+
+  /// MP3Quran numbers Qaloon timings in Qaloon's own (Madani) count, and its
+  /// optional entry 0 is the opening isti'adha/basmala, not an ayah. The text
+  /// shown in the reader may use Hafs numbering, so re-key the timings by the
+  /// reader's ayah numbers: each ayah gets the audio span of the Qaloon
+  /// ayah(s) that hold its text.
+  List<QaloonAyahTiming> _toAppNumbering(
+    int surah,
+    List<QaloonAyahTiming> raw,
+  ) {
+    final byAyah = <int, QaloonAyahTiming>{for (final t in raw) t.ayah: t};
+    final intro = byAyah[0];
+    final qaloonOnly = raw.where((t) => t.ayah > 0).toList()
+      ..sort((a, b) => a.ayah.compareTo(b.ayah));
+    if (qaloonOnly.isEmpty) return const [];
+
+    if (!_isHafsNumbered) return qaloonOnly;
+
+    final hafsCount = QaloonAyahNumbering.hafsAyahCounts[surah - 1];
+    final result = <QaloonAyahTiming>[];
+    for (var h = 1; h <= hafsCount; h++) {
+      final span = QaloonAyahNumbering.hafsToQaloon(surah, h);
+      if (span.first == 0) {
+        // Hafs counts the Fatiha basmala; Qaloon recites it before ayah 1.
+        final firstStart = byAyah[1]?.startMs;
+        if (intro != null) {
+          result.add(QaloonAyahTiming(
+              ayah: h, startMs: intro.startMs, endMs: intro.endMs));
+        } else if (firstStart != null && firstStart > 0) {
+          result.add(QaloonAyahTiming(ayah: h, startMs: 0, endMs: firstStart));
+        }
+        continue;
+      }
+      final start = byAyah[span.first];
+      final end = byAyah[span.last];
+      if (start == null || end == null) continue;
+      result.add(QaloonAyahTiming(
+        ayah: h,
+        startMs: start.startMs,
+        endMs: end.endMs,
+      ));
+    }
+    return result;
   }
 }

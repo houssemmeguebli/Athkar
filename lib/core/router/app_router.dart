@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../features/dhikr_library/presentation/screens/library_screen.dart';
@@ -10,6 +11,7 @@ import '../../features/quran/presentation/screens/quran_hub_screen.dart';
 import '../../features/quran/presentation/screens/quran_reader_screen.dart';
 import '../../features/hadith/presentation/screens/hadith_hub_screen.dart';
 import '../../features/salat/presentation/screens/salat_screen.dart';
+import '../../features/qibla/presentation/screens/qibla_screen.dart';
 import '../../features/fullscreen_display/presentation/screens/fullscreen_dhikr_screen.dart';
 import '../../features/fullscreen_display/presentation/screens/fullscreen_dhikr_modern_screen.dart';
 import '../../features/dhikr_library/data/models/dhikr_item.dart';
@@ -22,6 +24,7 @@ class AppRoutes {
   static const quranReader = '/quran/reader';
   static const hadith = '/hadith';
   static const salat = '/salat';
+  static const qibla = '/qibla';
   static const tasbih = '/tasbih';
   static const categoryList = '/library/:category';
   static const customDhikr = '/custom';
@@ -30,7 +33,12 @@ class AppRoutes {
   static const fullscreen = '/fullscreen';
 }
 
+/// Root navigator, above the bottom-bar shell. Full-screen pages (such as the
+/// Quran readers) are pushed here so the bottom navigation bar is hidden.
+final rootNavigatorKey = GlobalKey<NavigatorState>();
+
 final appRouter = GoRouter(
+  navigatorKey: rootNavigatorKey,
   initialLocation: AppRoutes.home,
   routes: [
     ShellRoute(
@@ -79,6 +87,7 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: AppRoutes.quranReader,
+      parentNavigatorKey: rootNavigatorKey,
       builder: (_, state) {
         final initialPage = state.extra as int?;
         return QuranReaderScreen(initialPage: initialPage);
@@ -87,6 +96,11 @@ final appRouter = GoRouter(
     GoRoute(
       path: AppRoutes.salat,
       builder: (_, __) => const SalatScreen(),
+    ),
+    GoRoute(
+      path: AppRoutes.qibla,
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (_, __) => const QiblaScreen(),
     ),
     GoRoute(
       path: AppRoutes.fullscreen,

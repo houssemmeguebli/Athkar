@@ -86,7 +86,8 @@ class _QuranAudioScreenState extends ConsumerState<QuranAudioScreen> {
           surahName: _quranCtrl.surahs[index].arabicName,
           reciter: reciter,
         );
-      } catch (_) {
+      } catch (e, st) {
+        debugPrint('[QuranAudio] Qaloon play failed: $e\n$st');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -117,7 +118,8 @@ class _QuranAudioScreenState extends ConsumerState<QuranAudioScreen> {
         surahName: _quranCtrl.surahs[index].arabicName,
         reciterName: '${ReadersConstants.surahReaderInfo[rIdx]['name']}',
       );
-    } catch (_) {
+    } catch (e, st) {
+      debugPrint('[QuranAudio] Hafs play failed: $e\n$st');
       _audioCtrl.state.isPlaying.value = false;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

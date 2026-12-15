@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
-import '../../../../core/theme/app_colors.dart';
-import '../../../../core/theme/app_spacing.dart';
-import '../../../../core/theme/app_theme_extension.dart';
+import 'package:flutter/services.dart';
+
 import '../../../../core/theme/app_typography.dart';
 import '../../data/models/tasbih_preset.dart';
+import 'tasbih_style.dart';
 
+/// One row of "أذكاري": progress, phrase, counts and quick actions.
 class TasbihWidgetCard extends StatelessWidget {
   const TasbihWidgetCard({
     super.key,
@@ -13,6 +14,7 @@ class TasbihWidgetCard extends StatelessWidget {
     required this.onSelect,
     required this.onIncrement,
     required this.onReset,
+    this.onEdit,
     this.onDelete,
   });
 
@@ -21,217 +23,144 @@ class TasbihWidgetCard extends StatelessWidget {
   final VoidCallback onSelect;
   final VoidCallback onIncrement;
   final VoidCallback onReset;
+  final VoidCallback? onEdit;
   final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final ext = theme.extension<AppThemeExtension>()!;
-    final isDark = theme.brightness == Brightness.dark;
+    final p = TasbihPalette.of(context);
     final completed = preset.isCompleted;
-
-    final accent = completed
-        ? const Color(0xFF10B981)
-        : (isDark ? AppColors.modernAccent : AppColors.classicPrimary);
+    const success = Color(0xFF10B981);
+    final accent = completed ? success : p.accent;
 
     return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(18),
+      color: isSelected
+          ? Color.alphaBlend(p.accent.withValues(alpha: 0.07), p.card)
+          : p.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(
+          color: isSelected ? p.gold : p.border,
+          width: isSelected ? 1.5 : 1,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onSelect,
-        borderRadius: BorderRadius.circular(18),
-        child: Ink(
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: isSelected
-                  ? accent
-                  : (isDark
-                      ? ext.cardBorderColor
-                      : accent.withValues(alpha: 0.16)),
-              width: isSelected ? 1.6 : 1.0,
-            ),
-            gradient: isSelected
-                ? LinearGradient(
-                    begin: Alignment.topRight,
-                    end: Alignment.bottomLeft,
-                    colors: [
-                      theme.colorScheme.surface,
-                      accent.withValues(alpha: isDark ? 0.12 : 0.08),
-                    ],
-                  )
-                : null,
-            boxShadow: [
-              BoxShadow(
-                color: isDark
-                    ? Colors.black.withValues(alpha: 0.24)
-                    : accent.withValues(alpha: isSelected ? 0.10 : 0.04),
-                blurRadius: 12,
-                offset: const Offset(0, 5),
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 6, 12),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 46,
+                height: 46,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    SizedBox.expand(
+                      child: CircularProgressIndicator(
+                        value: preset.hasTarget ? preset.progress : 0,
+                        strokeWidth: 3.5,
+                        strokeCap: StrokeCap.round,
+                        backgroundColor: accent.withValues(alpha: 0.14),
+                        valueColor: AlwaysStoppedAnimation(accent),
+                      ),
+                    ),
+                    completed
+                        ? Icon(Icons.check_rounded, size: 20, color: accent)
+                        : Text(
+                            '${preset.count}',
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.bold,
+                              color: accent,
+                              fontSize: preset.count >= 1000 ? 10 : 13,
+                            ),
+                          ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      preset.phrase,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontFamily: AppTypography.arabicFont,
+                        fontSize: 19,
+                        height: 1.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      [
+                        preset.hasTarget
+                            ? '${preset.count} من ${preset.target}'
+                            : '${preset.count} · مفتوح',
+                        if (preset.cycles > 0) '${preset.cycles} جولة',
+                        if (preset.total > 0)
+                          'المجموع ${formatCount(preset.total)}',
+                      ].join('  ·  '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: p.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (preset.count > 0 || onEdit != null || onDelete != null)
+                PopupMenuButton<String>(
+                  tooltip: 'خيارات',
+                  icon: Icon(Icons.more_vert_rounded, color: p.muted, size: 20),
+                  onSelected: (v) {
+                    switch (v) {
+                      case 'reset':
+                        onReset();
+                      case 'edit':
+                        onEdit?.call();
+                      case 'delete':
+                        onDelete?.call();
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    if (preset.count > 0)
+                      const PopupMenuItem(value: 'reset', child: Text('تصفير')),
+                    if (onEdit != null)
+                      const PopupMenuItem(value: 'edit', child: Text('تعديل')),
+                    if (onDelete != null)
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Text('حذف', style: TextStyle(color: Colors.red)),
+                      ),
+                  ],
+                ),
+              FilledButton(
+                onPressed: () {
+                  HapticFeedback.selectionClick();
+                  onIncrement();
+                },
+                style: FilledButton.styleFrom(
+                  backgroundColor: accent,
+                  foregroundColor: p.isDark ? Colors.black : Colors.white,
+                  minimumSize: const Size(48, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: const Text(
+                  '+1',
+                  textDirection: TextDirection.ltr,
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
               ),
             ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md,
-                    vertical: AppSpacing.sm + 4,
-                  ),
-                  child: Row(
-                    textDirection: TextDirection.rtl,
-                    children: [
-                      // Mini circular progress indicator
-                      SizedBox(
-                        width: 44,
-                        height: 44,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            CircularProgressIndicator(
-                              value: preset.progress,
-                              strokeWidth: 3.5,
-                              backgroundColor: accent.withValues(alpha: 0.14),
-                              valueColor: AlwaysStoppedAnimation<Color>(accent),
-                            ),
-                            if (completed)
-                              Icon(
-                                Icons.check_rounded,
-                                size: 18,
-                                color: accent,
-                              )
-                            else
-                              Text(
-                                '${preset.count}',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                  color: accent,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.md),
-
-                      // Phrase + target / cycles
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              preset.phrase,
-                              textDirection: TextDirection.rtl,
-                              textAlign: TextAlign.right,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontFamily: AppTypography.arabicFont,
-                                fontSize: 20,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Row(
-                              textDirection: TextDirection.rtl,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: accent.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    preset.hasTarget
-                                        ? '${preset.count} / ${preset.target}'
-                                        : '${preset.count} × ∞',
-                                    style:
-                                        theme.textTheme.labelSmall?.copyWith(
-                                      color: accent,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                                if (preset.cycles > 0) ...[
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    '• ${preset.cycles} دورة',
-                                    textDirection: TextDirection.rtl,
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: theme.colorScheme.onSurface
-                                          .withValues(alpha: 0.55),
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      const SizedBox(width: AppSpacing.sm),
-
-                      // Quick actions: reset / delete / +1 tap
-                      if (preset.count > 0)
-                        IconButton(
-                          tooltip: 'إعادة',
-                          visualDensity: VisualDensity.compact,
-                          onPressed: onReset,
-                          icon: Icon(
-                            Icons.refresh_rounded,
-                            size: 18,
-                            color: theme.colorScheme.onSurface
-                                .withValues(alpha: 0.55),
-                          ),
-                        ),
-                      if (onDelete != null)
-                        IconButton(
-                          tooltip: 'حذف',
-                          visualDensity: VisualDensity.compact,
-                          onPressed: onDelete,
-                          icon: Icon(
-                            Icons.delete_outline_rounded,
-                            size: 18,
-                            color: Colors.red.withValues(alpha: 0.75),
-                          ),
-                        ),
-                      FilledButton(
-                        onPressed: onIncrement,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: accent,
-                          foregroundColor: isDark
-                              ? const Color(0xFF0A0B0D)
-                              : Colors.white,
-                          minimumSize: const Size(44, 38),
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: const Text(
-                          '+1',
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Smooth linear progress indicator
-                LinearProgressIndicator(
-                  value: preset.progress,
-                  minHeight: 3,
-                  backgroundColor: accent.withValues(alpha: 0.08),
-                  valueColor: AlwaysStoppedAnimation<Color>(accent),
-                ),
-              ],
-            ),
           ),
         ),
       ),

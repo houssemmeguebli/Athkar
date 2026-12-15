@@ -13,6 +13,7 @@ import '../../data/quran_riwaya_service.dart';
 import 'qaloon_reader_screen.dart';
 import 'quran_audio_screen.dart';
 import '../widgets/quran_fonts_sheet.dart';
+import '../../../hifz/presentation/screens/hifz_home_screen.dart';
 
 enum _QuranIndexTab { surahs, juzs, hizbs }
 
@@ -37,7 +38,8 @@ class _QuranHubScreenState extends ConsumerState<QuranHubScreen> {
   Future<void> _openReader({int? page}) async {
     final riwaya = ref.read(quranRiwayaProvider);
     if (riwaya == QuranRiwaya.qaloon) {
-      await Navigator.of(context).push(
+      // Root navigator: show the reader above the bottom navigation bar.
+      await Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute(
           builder: (_) => QaloonReaderScreen(initialPage: page),
         ),
@@ -69,6 +71,13 @@ class _QuranHubScreenState extends ConsumerState<QuranHubScreen> {
           initialSurahNumber: initialSurahNumber,
         ),
       ),
+    );
+  }
+
+  void _openHifz() {
+    // Root navigator: show the memorization pages above the bottom bar.
+    Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute(builder: (_) => const HifzHomeScreen()),
     );
   }
 
@@ -301,6 +310,15 @@ class _QuranHubScreenState extends ConsumerState<QuranHubScreen> {
                             label: AppStrings.quranAudioShort,
                             accent: const Color(0xFF0D9488),
                             onTap: () => _openSurahAudio(isDark),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: _QuickToolButton(
+                            icon: Icons.psychology_rounded,
+                            label: AppStrings.quranHifzShort,
+                            accent: AppColors.classicAccent,
+                            onTap: _openHifz,
                           ),
                         ),
                         const SizedBox(width: AppSpacing.sm),

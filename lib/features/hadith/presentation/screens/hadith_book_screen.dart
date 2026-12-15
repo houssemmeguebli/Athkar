@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_typography.dart';
+import '../../data/hadith_learning_store.dart';
 import '../../data/hadith_service.dart';
+import '../widgets/study_actions.dart';
 
 class HadithBookScreen extends StatefulWidget {
   const HadithBookScreen({super.key, required this.book});
@@ -25,7 +27,7 @@ class _HadithBookScreenState extends State<HadithBookScreen> {
   String _query = '';
   int? _selectedChapterId;
   String _gradeFilter = 'all'; // all | sahih | hasan | daif
-  double _fontSize = 18.0;
+  double _fontSize = 20.0;
   final Set<int> _expandedEnglish = {};
 
   @override
@@ -579,6 +581,29 @@ class _HadithBookScreenState extends State<HadithBookScreen> {
                                                 ),
                                               ),
                                             ),
+                                            FavoriteButton(
+                                              color: accent,
+                                              entry: () => SavedHadith(
+                                                key: HadithLearningStore
+                                                    .bookKey(widget.book.id,
+                                                        item.idInBook),
+                                                title:
+                                                    '${widget.book.arabicTitle} • حديث ${item.idInBook}',
+                                                text: item.arabic,
+                                                source:
+                                                    widget.book.arabicTitle,
+                                                grade: item
+                                                        .detectedInlineGrade ??
+                                                    (widget.book.authenticity ==
+                                                            HadithAuthenticity
+                                                                .sahihAll
+                                                        ? 'صحيح'
+                                                        : ''),
+                                                savedAt: DateTime.now(),
+                                                bookId: widget.book.id,
+                                                idInBook: item.idInBook,
+                                              ),
+                                            ),
                                             IconButton(
                                               tooltip: 'نسخ الحديث',
                                               visualDensity:
@@ -630,7 +655,7 @@ class _HadithBookScreenState extends State<HadithBookScreen> {
                                           textAlign: TextAlign.justify,
                                           style: TextStyle(
                                             fontFamily:
-                                                AppTypography.uiFontClassic,
+                                                AppTypography.arabicFont,
                                             color: textPrimary,
                                             fontSize: _fontSize,
                                             height: 1.85,
